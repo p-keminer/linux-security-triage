@@ -1,0 +1,26 @@
+# python cache
+__pycache__/
+*.py[cod]
+
+# virtual environments
+.venv/
+venv/
+env/
+
+# tests / tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# output
+triage_out/
+reports/
+*.log
+*.txt
+
+# environment / secrets
+.env
+.env.*
