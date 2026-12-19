@@ -86,8 +86,6 @@ class Controller:
             output(*collections, dateiname=self.args.output)
 
 
-
-
     def run_collector(self):
 
         result = ReportResult(timestamp=self.get_timestamp(),

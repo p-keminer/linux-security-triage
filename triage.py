@@ -1,5 +1,8 @@
+import logging
+
 from logic.controller import Controller
 from output.output import print_output
+
 
 #bei darstellung später user@host:pfad$ command
 
@@ -37,9 +40,14 @@ from output.output import print_output
 #  admin     4 attempts
 #  test      2 attempts
 
-
+def config_logs():
+    logging.basicConfig(
+        level=logging.DEBUG,
+        format="%(levelname)s | %(name)s | %(message)s"
+    )
 
 def main():
+    config_logs()
 
     controller = Controller()
     result = controller.run_collector()
