@@ -3,6 +3,7 @@ import sys
 import subprocess
 from datetime import datetime
 
+from logic import collector
 from logic.datastructures.commands import CATEGORIES
 from logic.datastructures.models import ReportResult
 from logic.collector import Collector
@@ -14,6 +15,7 @@ class Controller:
     def __init__(self):
         self.args = None
         self.categories = CATEGORIES
+
 
         self.init()
         self.check_args()
@@ -83,17 +85,24 @@ class Controller:
         if self.args.output:
             output(*collections, dateiname=self.args.output)
 
+
+
+
     def run_collector(self):
 
         result = ReportResult(timestamp=self.get_timestamp(),
                             metadata=self.collector.get_metadata())
 
-        result.collections = [
-            getattr(self.collector, method)()
-            for method in self.categories
-            if getattr(self.args, method)
-        ] if not self.args.all else self.collector.allopts()
+        self.collector.executed_commands.clear()
+        if self.args.all:
+            result.raw = self.collector.collect_all()
+            result.structured = self.collector.collect_all("structured")
+            return result
 
+        for category in self.categories:
+            if getattr(self.args, category):
+                result.raw.append(self.collector.collect(category))
+                result.structured.append(self.collector.collect(category, "structured"))
         return result
 
 

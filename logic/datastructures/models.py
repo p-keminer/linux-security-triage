@@ -6,8 +6,8 @@ class CommandResult:
     timeout: int
     returncode: int | None = None
     error: str = ""
-    stderr: str = ""
-    stdout: str = ""
+    stderr: bytes = b""
+    stdout: bytes = b""
 
 @dataclass
 class CollectionResult:
@@ -24,4 +24,5 @@ class SystemMetaData:
 class ReportResult:
     metadata: SystemMetaData
     timestamp: str
-    collections: list[CollectionResult] = field(default_factory=list)
+    raw: list[CollectionResult] = field(default_factory=list)
+    structured: list[CollectionResult] = field(default_factory=list)

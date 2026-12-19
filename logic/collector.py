@@ -5,7 +5,7 @@ import sys
 import subprocess
 
 
-import logic.datastructures.commands as c
+from logic.datastructures.commands import COMMANDS, CATEGORIES
 from logic.datastructures.models import CommandResult, CollectionResult, SystemMetaData
 
 
@@ -14,8 +14,27 @@ class Collector:
         self.verbose = verbose
         self.sudo = sudo
         self.timeout = 10 if self.sudo else 3
+        self.executed_commands: dict[tuple[str, ...], CommandResult] = {}
 
     # central logic
+
+    def collect(self, category, profile="raw"):
+
+        modes = COMMANDS[profile][category]
+        choice = (
+            "verbose_sudo" if self.verbose and self.sudo
+            else "verbose" if self.verbose
+            else "normal"
+        )
+
+        return (
+            self.run_collection(category.upper() + " " + choice.upper().replace("_", " "), modes[choice])
+            if choice in modes else
+            self.run_collection(category.upper() + " VERBOSE", modes["verbose"])
+        )
+
+    def collect_all(self, profile="raw"):
+        return [self.collect(category, profile) for category in CATEGORIES]
 
     def get_metadata(self):
         return SystemMetaData(username=pwd.getpwuid(os.getuid()).pw_name,
@@ -23,65 +42,13 @@ class Collector:
                               path=os.getcwd()
         )
 
-    def verbose_choice(self, title, normal, verbose):
-        if self.verbose:
-            return self.run_collection(title + " VERBOSE", verbose)
-        else:
-            return self.run_collection(title, normal)
+    def safe_results(self, command, collection):
+        result = self.execute_command(command)
+        collection.results.append(result)
+        self.executed_commands.update({tuple(command): result})
 
-    def sudo_verbose_choice(self, title, normal, verbose, verbose_sudo):
-        if self.verbose and self.sudo:
-            return self.run_collection(title + " VERBOSE SUDO", verbose_sudo)
-        return self.verbose_choice(title, normal, verbose)
-
-    # public interfaces
-
-    def status(self):
-        return self.verbose_choice("STATUS", c.STATUS_NORMAL, c.STATUS_VERBOSE)
-
-    def network(self):
-        return self.verbose_choice("NETWORKS", c.NETWORK_NORMAL, c.NETWORK_VERBOSE)
-
-    def listeners(self):
-        return self.verbose_choice("LISTENERS", c.LISTENERS_NORMAL, c.LISTENERS_VERBOSE)
-
-    def users(self):
-        # später beim parsing : loginctl show-session SESSION_ID + loginctl session-status SESSION_ID
-        return self.sudo_verbose_choice("USERS", c.USERS_NORMAL, c.USERS_VERBOSE, c.USERS_VERBOSE_SUDO)
-
-    def processes(self):
-        return self.verbose_choice("PROCESSES", c.PROCESSES_NORMAL, c.PROCESSES_VERBOSE)
-
-    def services(self):
-        return self.verbose_choice("SERVICES", c.SERVICES_NORMAL, c.SERVICES_VERBOSE)
-
-    def scheduled(self):
-        return self.verbose_choice("SCHEDULED", c.SCHEDULED_NORMAL, c.SCHEDULED_VERBOSE)
-
-    def security(self):
-        return self.sudo_verbose_choice("SECURITY", c.SECURITY_NORMAL, c.SECURITY_VERBOSE, c.SECURITY_VERBOSE_SUDO)
-
-    def packages(self):
-        return self.verbose_choice("PACKAGES", c.PACKAGES_NORMAL, c.PACKAGES_VERBOSE)
-
-    def logs(self):
-        # später nurnoch anzahl der logs ausgeben und sortiert + output in seperate dateien
-        return self.sudo_verbose_choice("LOGS", c.LOGS_NORMAL, c.LOGS_VERBOSE, c.LOGS_VERBOSE_SUDO)
-
-    def allopts(self):
-        out = [
-            self.status(),
-            self.network(),
-            self.listeners(),
-            self.users(),
-            self.processes(),
-            self.services(),
-            self.scheduled(),
-            self.security(),
-            self.packages(),
-            self.logs()
-        ]
-        return out
+    def check_executed(self, command) -> CommandResult | None :
+        return self.executed_commands.get(tuple(command), None)
 
     def run_collection(self, head, commands):
 
@@ -90,7 +57,8 @@ class Collector:
 
         collection = CollectionResult(title=head)
         for command in commands:
-            collection.results.append(self.execute_command(command))
+            check = self.check_executed(command)
+            collection.results.append(check) if check is not None else self.safe_results(command, collection)
         return collection
 
     def get_timeout(self, command):
@@ -104,31 +72,32 @@ class Collector:
         return self.timeout
 
     def execute_command(self, command):
-
+        timeout = self.get_timeout(command)
         try:
             result = subprocess.run(
                 command,
                 capture_output=True,
-                text=True,
                 check=False,
-                timeout=self.get_timeout(command)
+                timeout=timeout
             )
-        except FileNotFoundError as e:
+        except OSError as e:
             return CommandResult(command=command,
-                                 timeout=self.timeout,
+                                 timeout=timeout,
                                  error=str(e)
             )
         except subprocess.TimeoutExpired as e:
             return CommandResult(command=command,
-                                 timeout=self.timeout,
+                                 timeout=timeout,
                                  error="Timeout",
-                                 stdout=e.stdout.decode("utf-8", errors="replace") if e.stdout else "",
-                                 stderr=e.stderr.decode("utf-8", errors="replace") if e.stderr else ""
+                                 stdout=e.stdout or b"",
+                                 stderr=e.stderr or b""
             )
         else:
             return CommandResult(command=command,
-                                 timeout=self.timeout,
+                                 timeout=timeout,
                                  returncode=result.returncode,
                                  stdout=result.stdout,
                                  stderr=result.stderr
             )
+
+

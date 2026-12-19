@@ -1,5 +1,5 @@
-#import time
 from logic.controller import Controller
+from output.output import print_output
 
 #bei darstellung später user@host:pfad$ command
 
@@ -43,7 +43,7 @@ def main():
 
     controller = Controller()
     result = controller.run_collector()
-    #controller.check_output(result)
+    print_output(result)
 
 if __name__ == "__main__":
     main()

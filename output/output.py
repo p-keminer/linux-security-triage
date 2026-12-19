@@ -3,6 +3,12 @@ import sys
 
 # FILE OUTPUT
 
+
+
+
+
+
+
 def output(*out, dateiname):
 
     path = pathlib.Path(dateiname)
@@ -30,14 +36,23 @@ def output(*out, dateiname):
 def print_section(title):
         out = "\n"+"="*20+f" {title} "+"="*20+"\n"
         print(out)
-        return out
 
-def print_output(title, result):
-        out = f"""\n      $: {title} \n
-{result}"""
-        
-        print(out)
-        return out
+def print_output(result):
+    commandline = (
+            result.metadata.username + "@"
+            + result.metadata.hostname + ":"
+            + result.metadata.path + "$"
+    )
+
+    print(result.timestamp)
+    for collections in result.raw:
+        print_section(collections.title)
+        for results in collections.results:
+            out = f"""\n{commandline} {" ".join(results.command)}\n
+stdout:\n{results.stdout.decode("utf-8", errors="replace")}\n
+stderr:\n{results.stderr.decode("utf-8", errors="replace")}\n
+error:\n{results.error}"""
+            print(out)
 
 def print_file_output(dateiname):
 
