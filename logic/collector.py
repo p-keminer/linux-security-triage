@@ -3,10 +3,14 @@ import pwd
 import socket
 import sys
 import subprocess
+import logging
 
-
-from logic.datastructures.commands import COMMANDS, CATEGORIES
-from logic.datastructures.models import CommandResult, CollectionResult, SystemMetaData
+from datastructures.enums import Categories
+from datastructures.commands import COMMANDS, CURRENT_USER_CRON
+from datastructures.bytes import UNAVAILABLE, DENIED, CRON_SUCCESS
+from datastructures.models import(
+        CommandResult, CollectionResult, SystemMetaData, CommandStatus
+)
 
 
 class Collector:
@@ -14,11 +18,13 @@ class Collector:
         self.verbose = verbose
         self.sudo = sudo
         self.timeout = 10 if self.sudo else 3
+        self.env = self.try_to_set_global_language()
+        self.logger = logging.getLogger(__name__)
         self.executed_commands: dict[tuple[str, ...], CommandResult] = {}
 
     # central logic
 
-    def collect(self, category, profile="raw"):
+    def collect(self, category: Categories, profile="raw") -> CollectionResult:
 
         modes = COMMANDS[profile][category]
         choice = (
@@ -28,13 +34,13 @@ class Collector:
         )
 
         return (
-            self.run_collection(category.upper() + " " + choice.upper().replace("_", " "), modes[choice])
+            self.run_collection(category.upper() + " " + choice.upper().replace("_", " "), modes[choice], category)
             if choice in modes else
-            self.run_collection(category.upper() + " VERBOSE", modes["verbose"])
+            self.run_collection(category.upper() + " VERBOSE", modes["verbose"], category)
         )
 
-    def collect_all(self, profile="raw"):
-        return [self.collect(category, profile) for category in CATEGORIES]
+    def collect_all(self, profile="raw") -> list[CollectionResult]:
+        return [self.collect(category, profile) for category in Categories]
 
     def get_metadata(self):
         return SystemMetaData(username=pwd.getpwuid(os.getuid()).pw_name,
@@ -42,26 +48,36 @@ class Collector:
                               path=os.getcwd()
         )
 
-    def safe_results(self, command, collection):
+    def log_command_error(self, result: CommandResult) -> None:
+        if result.status == CommandStatus.SUCCESS: return
+        self.logger.debug(f"Command: {result.command} failed, continued\n"
+                          f"Status: {result.status.value}\n"
+                          f"Code: {result.returncode}\n"
+                          f"stderr: {result.stderr.decode('utf-8', errors='replace')}\n"
+                          f"Error: {result.error}")
+
+
+    def safe_results(self, command, collection) -> None:
         result = self.execute_command(command)
+        self.log_command_error(result)
         collection.results.append(result)
         self.executed_commands.update({tuple(command): result})
 
     def check_executed(self, command) -> CommandResult | None :
         return self.executed_commands.get(tuple(command), None)
 
-    def run_collection(self, head, commands):
+    def run_collection(self, head, commands, category: Categories) -> CollectionResult:
 
         if not (isinstance(commands, list) and all(isinstance(command, list) for command in commands)):
             sys.exit("Expected commands in the form: [[...], [...], ...]")
 
-        collection = CollectionResult(title=head)
+        collection = CollectionResult(title=head, category=category)
         for command in commands:
             check = self.check_executed(command)
             collection.results.append(check) if check is not None else self.safe_results(command, collection)
         return collection
 
-    def get_timeout(self, command):
+    def get_timeout(self, command) -> int:
         tool = command[1] if command[0] == "sudo" else command[0]
         if tool == "find": return 60
         if tool == "getcap" and "-r" in command: return 30
@@ -71,33 +87,84 @@ class Collector:
         if tool == "lsblk": return 10
         return self.timeout
 
-    def execute_command(self, command):
+    def get_command_locale(self) -> str:
+        try:
+            result = subprocess.run(
+                ["locale", "-a"],
+                capture_output=True,
+                check=False,
+                timeout=self.timeout,
+                env={**os.environ, "LC_ALL": "C"}
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return "C"
+
+        locales = result.stdout.lower().replace(b"-", b"").split()
+        return "C.UTF-8" if result.returncode == 0 and b"c.utf8" in locales else "C"
+
+    def try_to_set_global_language(self) -> dict[str,str]:
+        env = os.environ.copy()
+        env["LC_ALL"] = env["LANG"] = self.get_command_locale()
+        env.pop("LANGUAGE", None)
+        return env
+        # sudo applies its environment policy to the inherited locale.
+
+    def check_cron_succes(self, result: subprocess.CompletedProcess) -> bool:
+        return (
+                result.args == CURRENT_USER_CRON and result.returncode == 1
+                and not result.stdout.strip() and CRON_SUCCESS in result.stderr
+        )
+
+    def get_command_status(self, result: subprocess.CompletedProcess) -> CommandStatus:
+        if result.returncode == 0: return CommandStatus.SUCCESS
+        if self.check_cron_succes(result): return CommandStatus.SUCCESS
+        stderr = result.stderr.lower()
+        if any(message in stderr for message in DENIED): return CommandStatus.DENIED
+        if any(message in stderr for message in UNAVAILABLE): return CommandStatus.UNAVAILABLE
+        return CommandStatus.FAILED
+
+
+    def execute_command(self, command) -> CommandResult:
         timeout = self.get_timeout(command)
         try:
             result = subprocess.run(
                 command,
                 capture_output=True,
                 check=False,
-                timeout=timeout
+                timeout=timeout,
+                env=self.env
             )
+        except FileNotFoundError as e:
+            return CommandResult(command=command,
+                                 timeout=timeout,
+                                 error=str(e),
+                                 status=CommandStatus.UNAVAILABLE)
+        except PermissionError as e:
+            return CommandResult(command=command,
+                                 timeout=timeout,
+                                 error=str(e),
+                                 status=CommandStatus.DENIED)
         except OSError as e:
             return CommandResult(command=command,
                                  timeout=timeout,
-                                 error=str(e)
+                                 error=str(e),
+                                 status=CommandStatus.FAILED
             )
         except subprocess.TimeoutExpired as e:
             return CommandResult(command=command,
                                  timeout=timeout,
-                                 error="Timeout",
+                                 error=str(e),
                                  stdout=e.stdout or b"",
-                                 stderr=e.stderr or b""
+                                 stderr=e.stderr or b"",
+                                 status=CommandStatus.TIMEOUT
             )
         else:
             return CommandResult(command=command,
                                  timeout=timeout,
                                  returncode=result.returncode,
                                  stdout=result.stdout,
-                                 stderr=result.stderr
+                                 stderr=result.stderr,
+                                 status=self.get_command_status(result)
             )
 
 

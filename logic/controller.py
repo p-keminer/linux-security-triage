@@ -3,9 +3,8 @@ import sys
 import subprocess
 from datetime import datetime
 
-from logic import collector
-from logic.datastructures.commands import CATEGORIES
-from logic.datastructures.models import ReportResult
+from datastructures.enums import Categories
+from datastructures.models import ReportResult
 from logic.collector import Collector
 from output.output import output
 
@@ -14,7 +13,7 @@ from output.output import output
 class Controller:
     def __init__(self):
         self.args = None
-        self.categories = CATEGORIES
+        self.categories = Categories
 
 
         self.init()

@@ -24,3 +24,6 @@ reports/
 # environment / secrets
 .env
 .env.*
+
+# current testsuite
+tests/

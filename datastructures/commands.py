@@ -1,19 +1,9 @@
-CATEGORIES = [
-    "status",
-    "network",
-    "listeners",
-    "users",
-    "processes",
-    "services",
-    "scheduled",
-    "security",
-    "packages",
-    "logs"
-]
+from datastructures.enums import Categories
 
 ##################
 # STATUSCOMMANDS #
 ##################
+
 
 STATUS_NORMAL_RAW = [
     ["hostnamectl"],  # Host and operating system information
@@ -119,10 +109,12 @@ USERS_VERBOSE_RAW = [
     ["lastlog"]  # Last recorded login per user
 ]
 
+SUDO_PERMISSIONS = ["sudo", "-l"] # Current user's permitted sudo commands
+
 USERS_VERBOSE_SUDO_RAW = USERS_VERBOSE_RAW + [
     ["sudo", "lastb", "-n", "50"],  # Last 50 failed login records
     ["loginctl", "list-users"],  # Users tracked by systemd-logind
-    ["sudo", "-l"],  # Current user's permitted sudo commands
+    SUDO_PERMISSIONS,
     ["sudo", "passwd", "-Sa"]  # Password status of all local accounts
 ]
 
@@ -146,7 +138,7 @@ USERS_VERBOSE_STRUCTURED = [
 USERS_VERBOSE_SUDO_STRUCTURED = USERS_VERBOSE_STRUCTURED + [
     ["sudo", "lastb", "-w", "--time-format", "iso", "-n", "50"],  # Last 50 failed logins with ISO timestamps
     ["loginctl", "--no-legend", "--no-pager", "list-users"],  # Users tracked by logind
-    ["sudo", "-l"],  # Current user's permitted sudo commands
+    SUDO_PERMISSIONS,
     ["sudo", "passwd", "-Sa"]  # Password status of all local accounts
 ]
 
@@ -230,12 +222,14 @@ SCHEDULED_VERBOSE_RAW = [
     ["ls", "-la", "/etc/profile.d"]  # System-wide shell initialization scripts
 ]
 
+CURRENT_USER_CRON = ["crontab", "-l"]
+
 SCHEDULED_NORMAL_STRUCTURED = [
     [
         "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-timers", "--all"
     ],  # Loaded timers and next run times
-    ["crontab", "-l"],  # Current user's cron jobs
+    CURRENT_USER_CRON,  # Current user's cron jobs
     ["cat", "/etc/crontab"]  # System-wide crontab
 ]
 
@@ -471,7 +465,7 @@ LOGS_VERBOSE_SUDO_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
 COMMANDS = {}
 for profile in ["raw", "structured"]:
     COMMANDS[profile] = {}
-    for category in CATEGORIES:
+    for category in Categories:
         COMMANDS[profile][category] = {}
         for mode in ["normal", "verbose", "verbose_sudo"]:
             name = category.upper() + "_" + mode.upper() + "_" + profile.upper()

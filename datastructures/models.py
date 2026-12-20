@@ -1,9 +1,14 @@
 from dataclasses import dataclass, field
+from datastructures.enums import CommandStatus, ParsingStatus, Categories
+
+
+# COLLECTOR
 
 @dataclass
 class CommandResult:
     command: list[str]
     timeout: int
+    status: CommandStatus
     returncode: int | None = None
     error: str = ""
     stderr: bytes = b""
@@ -11,6 +16,7 @@ class CommandResult:
 
 @dataclass
 class CollectionResult:
+    category: Categories
     title: str
     results: list[CommandResult] = field(default_factory=list)
 
@@ -26,3 +32,16 @@ class ReportResult:
     timestamp: str
     raw: list[CollectionResult] = field(default_factory=list)
     structured: list[CollectionResult] = field(default_factory=list)
+
+# PARSER
+
+@dataclass
+class ParsingResult:
+    data: dict | list | None
+    status: ParsingStatus
+
+@dataclass
+class ParsedReportResult:
+    data: dict = field(default_factory=dict)
+    issues: dict = field(default_factory=dict)
+
