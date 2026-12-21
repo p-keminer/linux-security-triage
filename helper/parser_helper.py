@@ -1,9 +1,35 @@
+import math
+
 from datastructures.enums import (
     StatusKey, NetworkKey, ListenersKey, UsersKey, ProcessesKey,
     ServicesKey, ScheduledKey, SecurityKey, PackagesKey, LogsKey
 )
 
 from datastructures.commands import SUDO_PERMISSIONS
+
+# GENERAL HELPER
+
+def reject_constant(value: str):
+    raise ValueError(f"Invalid JSON number: {value}")
+
+def parse_float(value: str):
+    converted = float(value)
+    if not math.isfinite(converted): raise ValueError(f"Non-finite float value: {value}")
+    return converted
+
+def erase_inline_comments(line):
+    return line.split("#", 1)[0].split(";", 1)[0].strip()
+
+
+def parse_socket_endpoint(value: str) -> dict:
+    address, separator, port = value.rpartition(":")
+    if not separator: raise ValueError
+    return dict(address=address.removeprefix("[").removesuffix("]"),
+                port=int(port) if port.isdecimal() else port)
+
+
+# PARSER KEYHELPER
+
 
 def remove_sudo(command: list[str]) -> list[str]:
     return command[1:] if (command and command[0] == "sudo"

@@ -2,6 +2,18 @@ from enum import Enum
 
 
 
+# FORMATTER
+class FormattingStatus(str, Enum):
+    SUCCESS = "success"
+    FAILED = "failed"
+    EMPTY = "empty"
+
+class ReportType(str, Enum):
+    DATA = "data"
+    ISSUES = "issues"
+    RAW = "raw"
+    STRUCTURED = "structured"
+
 # PARSER
 
 class ParsingStatus(str, Enum):
@@ -22,6 +34,31 @@ class CommandStatus(str, Enum):
     DENIED = "denied"
     TIMEOUT = "timeout"
     FAILED = "failed"
+
+
+# CONTROLLER
+
+class OutputType(str, Enum):
+    JSON = "json"
+    RAW_TXT = "raw-txt"
+    RAW_STRUCTURED = "raw-structured"
+
+    def __str__(self) -> str:
+        return self.value
+
+class ExitCode(int, Enum):
+    SUCCESS = 0
+    PARTIAL = 1
+    INVALID_ARGUMENTS = 2
+    FAILED = 3
+    EMPTY = 4
+
+
+class ProcessingStatus(str, Enum):
+    SUCCESS = "success"
+    PARTIAL = "partial"
+    FAILED = "failed"
+    EMPTY = "empty"
 
 # GENERAL
 

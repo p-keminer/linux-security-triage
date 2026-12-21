@@ -4,22 +4,33 @@ import math
 import re
 from typing import Any, Callable
 
-import parser.parser_key_helper as key_helper
+import helper.parser_helper as key_helper
 
 from datastructures.enums import ReportField, Categories
-from datastructures.models import ParsingResult, ParsingStatus, ParsedReportResult
+from datastructures.models import ParsingResult, ParsingStatus, ParsedReportResult, ReportResult
 from datastructures.models import CollectionResult, CommandResult, CommandStatus
+from datastructures.dictionaries import get_parsing_methods
 
-from parser.parser_helper import (
-    erase_inline_comments, parse_socket_endpoint, get_parsing_methods, reject_constant
+from helper.parser_helper import (
+    erase_inline_comments, parse_socket_endpoint, reject_constant, parse_float
 )
 
 class TriageParser:
-    def __init__(self, results):
+    def __init__(self, results: ReportResult | None):
         self.results = results
         self.parsing_methods = get_parsing_methods(self)
         self.logger = logging.getLogger(__name__)
-        self.report = ParsedReportResult()
+        self.report = None
+
+    def init_report(self) -> None:
+        if self.results is None: raise ValueError("Results are not initialized")
+        self.report = ParsedReportResult(
+            metadata=self.results.metadata, timestamp=self.results.timestamp
+        )
+
+    def set_result(self, result: ReportResult) -> None:
+        self.results = result
+        self.init_report()
 
     def verify_length(self, data: list, expected: int, context: str = "Input") -> bool:
         if len(data) != expected:
@@ -48,7 +59,7 @@ class TriageParser:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
         try:
-            result = json.loads(string, parse_constant=reject_constant)
+            result = json.loads(string, parse_constant=reject_constant, parse_float=parse_float)
         except (ValueError, RecursionError) as e:
             self.logger.debug(f"{context}: parsing failed: {e}, returned INVALID")
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
@@ -117,9 +128,6 @@ class TriageParser:
     def parse_nul(self, data: bytes, field_count: int) -> ParsingResult:
         if field_count <= 0:
             self.logger.debug(f"Expected a positive field count, got {field_count}, returned INVALID")
-            return ParsingResult(data=None, status=ParsingStatus.INVALID)
-        if not isinstance(data, bytes):
-            self.logger.debug(f"Expected bytes, got {type(data).__name__}, returned INVALID")
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
         fields = data.split(b"\0")
@@ -825,6 +833,7 @@ class TriageParser:
             if (parse_method := parsing_methods.get(key)) is None:
                 self.add_issue(category, key, result, ParsingStatus.UNSUPPORTED)
                 self.logger.debug(f"{category.value}: missing parser for {key}, marked unsupported and continued")
+                self.report.statuses.append(ParsingStatus.UNSUPPORTED)
                 continue
 
             if result.status != CommandStatus.SUCCESS and not result.stdout.strip():
@@ -832,6 +841,7 @@ class TriageParser:
                 continue
 
             parsing_result = parse_method(result.stdout)
+            self.report.statuses.append(parsing_result.status)
             if result.status != CommandStatus.SUCCESS or parsing_result.status != ParsingStatus.SUCCESS:
                 self.add_issue(category, key, result, parsing_result.status)
             if parsing_result.data is not None:
@@ -839,7 +849,9 @@ class TriageParser:
 
 
     def parse(self) -> ParsedReportResult:
-        self.report = ParsedReportResult()
+        self.report = ParsedReportResult(
+            metadata=self.results.metadata, timestamp=self.results.timestamp
+        )
         for collection in self.results.structured:
             self.parse_collection(collection)
         return self.report

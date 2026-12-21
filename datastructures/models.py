@@ -1,5 +1,14 @@
 from dataclasses import dataclass, field
-from datastructures.enums import CommandStatus, ParsingStatus, Categories
+from datastructures.enums import CommandStatus, ParsingStatus, Categories, OutputType, ReportType
+
+
+
+# CONTROLLER
+
+@dataclass
+class ExportResult:
+    filenames: list[str]
+    errors:list[tuple[OutputType,ReportType]]
 
 
 # COLLECTOR
@@ -20,7 +29,7 @@ class CollectionResult:
     title: str
     results: list[CommandResult] = field(default_factory=list)
 
-@dataclass
+@dataclass(frozen=True)
 class SystemMetaData:
     username: str
     hostname: str
@@ -42,6 +51,9 @@ class ParsingResult:
 
 @dataclass
 class ParsedReportResult:
+    metadata: SystemMetaData
+    timestamp: str
     data: dict = field(default_factory=dict)
     issues: dict = field(default_factory=dict)
+    statuses: list[ParsingStatus] = field(default_factory=list)
 

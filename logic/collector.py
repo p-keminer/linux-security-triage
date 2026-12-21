@@ -6,8 +6,10 @@ import subprocess
 import logging
 
 from datastructures.enums import Categories
-from datastructures.commands import COMMANDS, CURRENT_USER_CRON
+from datastructures.commands import CURRENT_USER_CRON
 from datastructures.bytes import UNAVAILABLE, DENIED, CRON_SUCCESS
+from datastructures.dictionaries import COMMANDS
+
 from datastructures.models import(
         CommandResult, CollectionResult, SystemMetaData, CommandStatus
 )

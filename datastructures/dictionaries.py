@@ -1,23 +1,55 @@
+from datastructures import commands
+
 from datastructures.enums import (
     Categories, StatusKey, NetworkKey, ListenersKey, UsersKey, ProcessesKey,
-    ServicesKey, ScheduledKey, SecurityKey, PackagesKey, LogsKey
+    ServicesKey, ScheduledKey, SecurityKey, PackagesKey, LogsKey, OutputType,
+    ReportType, ProcessingStatus, ExitCode
 )
 
-def reject_constant(value: str):
-    raise ValueError(f"Invalid JSON number: {value}")
 
-def erase_inline_comments(line):
-    return line.split("#", 1)[0].split(";", 1)[0].strip()
+# COMMANDS
+
+COMMANDS = {}
+for profile in ["raw", "structured"]:
+    COMMANDS[profile] = {}
+    for category in Categories:
+        COMMANDS[profile][category] = {}
+        for mode in ["normal", "verbose", "verbose_sudo"]:
+            name = category.upper() + "_" + mode.upper() + "_" + profile.upper()
+            if mode == "verbose_sudo" and not hasattr(commands, name): continue
+            COMMANDS[profile][category][mode] = getattr(commands, name)
 
 
-def parse_socket_endpoint(value: str) -> dict:
-    address, separator, port = value.rpartition(":")
-    if not separator: raise ValueError
-    return dict(address=address.removeprefix("[").removesuffix("]"),
-                port=int(port) if port.isdecimal() else port)
+# ENUMS
+
+CLI_MAPPING = {
+            OutputType.JSON: (ReportType.DATA, ReportType.ISSUES),
+            OutputType.RAW_TXT: (ReportType.RAW,),
+            OutputType.RAW_STRUCTURED: (ReportType.STRUCTURED,)
+        }
+
+
+# CONTROLLER
+
+def get_formatter_types(controller_instance):
+    return {
+        OutputType.RAW_TXT: controller_instance.formatter_raw,
+        OutputType.RAW_STRUCTURED: controller_instance.formatter_raw,
+        OutputType.JSON: controller_instance.formatter_json
+    }
+
+EXITCODE_MAPPING = {
+    ProcessingStatus.SUCCESS: ExitCode.SUCCESS,
+    ProcessingStatus.EMPTY: ExitCode.SUCCESS,
+    ProcessingStatus.PARTIAL: ExitCode.PARTIAL,
+    ProcessingStatus.FAILED: ExitCode.FAILED
+}
+
+
+# PARSER
 
 def get_parsing_methods(parser_instance) -> dict:
-    return {
+    return  {
         Categories.STATUS: {
             StatusKey.OS_RELEASE: parser_instance.parse_os_release,
             StatusKey.UPTIME_LOAD: parser_instance.parse_uptime_load,
