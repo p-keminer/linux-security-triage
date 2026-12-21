@@ -124,7 +124,7 @@ def test_export_files_survive_a_closed_stdout_pipe(formatter, reports, tmp_path,
     os.close(reader)
 
     with TextIOWrapper(os.fdopen(writer, "wb", buffering=0), encoding="utf-8", write_through=True) as stdout:
-        with redirect_stdout(stdout), caplog.at_level("DEBUG", logger="output.base_formatter"):
+        with redirect_stdout(stdout), caplog.at_level("DEBUG", logger="formatter.base_formatter"):
             status = formatter.format()
 
     assert status == ProcessingStatus.PARTIAL
@@ -152,7 +152,7 @@ def test_failed_disk_write_removes_the_incomplete_report(formatter, monkeypatch)
             yield file
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr("output.base_formatter.os.fdopen", fail_on_close)
+    monkeypatch.setattr("formatter.base_formatter.os.fdopen", fail_on_close)
 
     assert json_formatter.create_file('{"report":"example"}', ReportType.DATA) is None
     assert list(json_formatter.report_path.iterdir()) == []

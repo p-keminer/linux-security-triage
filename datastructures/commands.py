@@ -27,7 +27,7 @@ STATUS_NORMAL_STRUCTURED = [
     ["hostnamectl", "--json=short"],  # Host and OS details in JSON
     ["cat", "/proc/uptime", "/proc/loadavg"],  # Uptime and load averages
     ["free", "-b"],  # Memory and swap in bytes
-    ["df", "-B1", "--formatter=size,used,avail,pcent,target"],  # Disk usage in bytes by mount point
+    ["df", "-B1", "--output=size,used,avail,pcent,target"],  # Disk usage in bytes by mount point
     ["lsblk", "-J", "-b", "-o", "NAME,TYPE,SIZE,FSTYPE,RO,RM,MOUNTPOINTS"],  # Block device metadata in JSON
     [
         "timedatectl", "show", "--all",
@@ -177,24 +177,24 @@ SERVICES_VERBOSE_RAW = [
 
 SERVICES_NORMAL_STRUCTURED = [
     [
-        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-units", "--type=service", "--all"
     ],  # Loaded service units and states
     [
-        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-sockets", "--all"
     ]  # Loaded socket units
 ]
 
 SERVICES_VERBOSE_STRUCTURED = SERVICES_NORMAL_STRUCTURED + [
     [
-        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-unit-files", "--type=service"
     ],  # Installed services and enablement
     ["systemd-analyze", "security", "--json=short", "--no-pager"],  # Service sandboxing scores in JSON
     ["systemd-delta", "--no-pager"],  # Local systemd configuration overrides
     [
-        "systemctl", "--user", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--user", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-unit-files"
     ]  # User unit files and enablement
 ]
@@ -226,7 +226,7 @@ CURRENT_USER_CRON = ["crontab", "-l"]
 
 SCHEDULED_NORMAL_STRUCTURED = [
     [
-        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-timers", "--all"
     ],  # Loaded timers and next run times
     CURRENT_USER_CRON,  # Current user's cron jobs
@@ -235,7 +235,7 @@ SCHEDULED_NORMAL_STRUCTURED = [
 
 SCHEDULED_VERBOSE_STRUCTURED = SCHEDULED_NORMAL_STRUCTURED + [
     [
-        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--formatter=json",
+        "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-unit-files", "--type=timer"
     ],  # Installed timers and enablement
     ["run-parts", "--test", "/etc/cron.hourly"],  # Eligible hourly cron scripts
@@ -412,14 +412,14 @@ LOGS_VERBOSE_SUDO_RAW = LOGS_NORMAL_RAW + [
 
 LOGS_NORMAL_STRUCTURED = [
     [
-        "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-b", "-n", "100"
     ],  # Last 100 boot entries in NDJSON
     [
-        "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-b", "-p", "warning", "-n", "100"
     ]  # Last 100 warnings or higher in NDJSON
@@ -427,16 +427,16 @@ LOGS_NORMAL_STRUCTURED = [
 
 LOGS_VERBOSE_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
     [
-        "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-k", "-b"
     ],  # Kernel log in NDJSON
     ["journalctl", "--disk-usage"],  # Journal disk usage
-    ["journalctl", "--list-boots", "--no-pager", "--utc", "--formatter=json"],  # Boot history in JSON
+    ["journalctl", "--list-boots", "--no-pager", "--utc", "--output=json"],  # Boot history in JSON
     [
-        "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-u", "ssh"
     ],  # SSH log in NDJSON
@@ -445,16 +445,16 @@ LOGS_VERBOSE_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
 
 LOGS_VERBOSE_SUDO_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
     [
-        "sudo", "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "sudo", "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-k", "-b"
     ],  # Privileged kernel log in NDJSON
     ["sudo", "journalctl", "--disk-usage"],  # Journal disk usage with elevated privileges
-    ["sudo", "journalctl", "--list-boots", "--no-pager", "--utc", "--formatter=json"],  # Privileged boot history in JSON
+    ["sudo", "journalctl", "--list-boots", "--no-pager", "--utc", "--output=json"],  # Privileged boot history in JSON
     [
-        "sudo", "journalctl", "--no-pager", "--all", "--formatter=json",
-        "--formatter-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
+        "sudo", "journalctl", "--no-pager", "--all", "--output=json",
+        "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
         "-u", "ssh"
     ],  # Privileged SSH log in NDJSON

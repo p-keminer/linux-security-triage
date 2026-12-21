@@ -1,12 +1,9 @@
 import logging
+import sys
 
 from logic.controller import Controller
-from output.output import print_output
 
-
-#bei darstellung später user@host:pfad$ command
-
-# beispiel später ================ USERS ================
+# Beispielansatz später
 
 #ACTIVE SESSIONS
 #2 active users
@@ -50,8 +47,8 @@ def main():
     config_logs()
 
     controller = Controller()
-    result = controller.run_collector()
-    print_output(result)
+
+    sys.exit(controller.run())
 
 if __name__ == "__main__":
     main()

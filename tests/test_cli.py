@@ -10,7 +10,7 @@ import pytest
 import triage
 from datastructures.enums import ExitCode
 from logic.controller import Controller
-from output.base_formatter import Formatter
+from formatter.base_formatter import Formatter
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,13 +99,13 @@ def test_invalid_selection_stops_before_running_commands(invoke, commands, argum
 
 # SUDO
 
-def test_declining_sudo_does_not_run_authentication(invoke, commands, monkeypatch):
+def test_declining_sudo_does_not_run_authentication(invoke, commands, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt: "NO")
 
     outcome = invoke(*SUDO_ARGS, "--output", "json")
 
-    assert outcome != ExitCode.SUCCESS
-    assert "Sudo privileges were not granted." in str(outcome)
+    assert outcome == ExitCode.FAILED
+    assert "Sudo privileges were not granted" in capsys.readouterr().err
     commands.assert_not_called()
 
 
@@ -124,33 +124,32 @@ def test_sudo_authentication_runs_before_the_collector(commands, monkeypatch):
     assert commands.call_args_list[1].args[0] == ["locale", "-a"]
 
 
-@pytest.mark.xfail(strict=True, raises=EOFError, reason="Sudo confirmation currently propagates EOF on closed stdin")
-def test_sudo_without_stdin_exits_cleanly(invoke, commands, monkeypatch):
+def test_sudo_without_stdin_exits_cleanly(invoke, commands, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", Mock(side_effect=EOFError))
 
-    assert invoke(*SUDO_ARGS, "--export", "json") != ExitCode.SUCCESS
+    assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
+    assert "standard input is closed" in capsys.readouterr().err
     commands.assert_not_called()
 
 
-@pytest.mark.parametrize("error", [
+@pytest.mark.parametrize("error, message", [
     pytest.param(
         subprocess.CalledProcessError(1, ["sudo", "-v"]),
-        marks=pytest.mark.xfail(strict=True, raises=subprocess.CalledProcessError,
-                                reason="Failed sudo authentication currently raises CalledProcessError"),
+        "Could not validate sudo privileges",
         id="authentication-fails",
     ),
     pytest.param(
         FileNotFoundError("sudo"),
-        marks=pytest.mark.xfail(strict=True, raises=FileNotFoundError,
-                                reason="A missing sudo executable currently raises FileNotFoundError"),
+        "Sudo executable was not found",
         id="sudo-missing",
     ),
 ])
-def test_sudo_authentication_failure_exits_cleanly(invoke, commands, monkeypatch, error):
+def test_sudo_authentication_failure_exits_cleanly(invoke, commands, monkeypatch, capsys, error, message):
     monkeypatch.setattr("builtins.input", lambda prompt: "YES")
     commands.side_effect = error
 
-    assert invoke(*SUDO_ARGS, "--export", "json") != ExitCode.SUCCESS
+    assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
+    assert message in capsys.readouterr().err
     commands.assert_called_once_with(["sudo", "-v"], check=True)
 
 

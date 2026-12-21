@@ -51,7 +51,7 @@ class ExitCode(int, Enum):
     PARTIAL = 1
     INVALID_ARGUMENTS = 2
     FAILED = 3
-    EMPTY = 4
+
 
 
 class ProcessingStatus(str, Enum):

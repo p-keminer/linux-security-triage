@@ -19,13 +19,12 @@ class Controller:
     def __init__(self):
         self.args = None
         self.categories = Categories
-
+        self.logger = logging.getLogger(__name__)
 
         self.init()
         self.check_args()
         self.check_sudo()
         self.collector = Collector(self.args.verbose, self.args.sudo)
-        self.logger = logging.getLogger(__name__)
         self.formatter = FormatterController()
         self.parser = TriageParser(None)
 
@@ -87,7 +86,7 @@ class Controller:
             help="Collect additional detailed information"
         )
         parser.add_argument(
-            "--formatter", "-o",
+            "--output", "-o",
             choices=list(OutputType),
             type=OutputType,
             nargs="+",

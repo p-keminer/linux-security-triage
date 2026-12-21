@@ -15,15 +15,12 @@ build/
 dist/
 *.egg-info/
 
-# output
-triage_out/
-reports/
+# formatter
+reports/**/*.json
+reports/**/*.txt
 *.log
-*.txt
+
 
 # environment / secrets
 .env
 .env.*
-
-# current testsuite
-tests/
