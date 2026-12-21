@@ -1,0 +1,78 @@
+[
+  {
+    "command": [
+      "id"
+    ],
+    "stdout": "uid=1000(example) gid=1000(example) groups=1000(example),27(sudo)",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "who",
+      "-u"
+    ],
+    "stdout": "example pts/1 2026-01-01 10:00 . 1234",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "last",
+      "-w",
+      "--time-format",
+      "iso",
+      "-n",
+      "50"
+    ],
+    "stdout": "example pts/1 192.0.2.2 2026-01-01T10:00:00+00:00 still logged in",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "w",
+      "-h"
+    ],
+    "stdout": "example pts/1 - 10:00 0.1s 0.2s 0.3s bash",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "getent",
+      "passwd"
+    ],
+    "stdout": "example:x:1000:1000:Test:/home/example:/bin/bash",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "getent",
+      "group"
+    ],
+    "stdout": "example:x:1000:example",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "loginctl",
+      "--no-legend",
+      "--no-pager",
+      "list-sessions"
+    ],
+    "stdout": "1 1000 example - pts/1 active",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "lastlog"
+    ],
+    "stdout": "Username Port From Latest\nexample **Never logged in**",
+    "stderr": "",
+    "returncode": 0
+  }
+]

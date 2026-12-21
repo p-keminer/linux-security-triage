@@ -1,0 +1,83 @@
+[
+  {
+    "command": [
+      "systemctl",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-units",
+      "--type=service",
+      "--all"
+    ],
+    "stdout": "[{\"unit\":\"sample.service\",\"active\":\"active\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-sockets",
+      "--all"
+    ],
+    "stdout": "[{\"unit\":\"sample.socket\",\"activates\":\"sample.service\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-unit-files",
+      "--type=service"
+    ],
+    "stdout": "[{\"unit_file\":\"sample.service\",\"state\":\"enabled\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemd-analyze",
+      "security",
+      "--json=short",
+      "--no-pager"
+    ],
+    "stdout": "[{\"unit\":\"sample.service\",\"exposure\":\"4.2\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemd-delta",
+      "--no-pager"
+    ],
+    "stdout": "[OVERRIDDEN] /run/example -> /etc/example\n+ line",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "--user",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-unit-files"
+    ],
+    "stdout": "[]",
+    "stderr": "",
+    "returncode": 0
+  }
+]

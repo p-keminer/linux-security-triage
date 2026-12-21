@@ -1,0 +1,35 @@
+[
+  {
+    "command": [
+      "sudo",
+      "lastb",
+      "-w",
+      "--time-format",
+      "iso",
+      "-n",
+      "50"
+    ],
+    "stdout": "example pts/1 192.0.2.1 2026-01-01T10:10:00+00:00 - 2026-01-01T10:10:01+00:00 (00:00)",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "-l"
+    ],
+    "stdout": "(ALL) /bin/echo",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "passwd",
+      "-Sa"
+    ],
+    "stdout": "example L 01/01/2026 0 99999 7 -1",
+    "stderr": "",
+    "returncode": 0
+  }
+]

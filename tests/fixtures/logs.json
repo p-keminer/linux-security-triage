@@ -1,0 +1,92 @@
+[
+  {
+    "command": [
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-b",
+      "-n",
+      "100"
+    ],
+    "stdout": "{\"MESSAGE\":\"Sample entry\"}\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-b",
+      "-p",
+      "warning",
+      "-n",
+      "100"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-k",
+      "-b"
+    ],
+    "stdout": "{\"MESSAGE\":\"Sample kernel entry\"}\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "journalctl",
+      "--disk-usage"
+    ],
+    "stdout": "Archived and active journals take up 8.0M in the file system.",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "journalctl",
+      "--list-boots",
+      "--no-pager",
+      "--utc",
+      "--output=json"
+    ],
+    "stdout": "[{\"boot_id\":\"example\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-u",
+      "ssh"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "cat",
+      "/var/log/auth.log"
+    ],
+    "stdout": "",
+    "stderr": "Permission denied",
+    "returncode": 1
+  }
+]

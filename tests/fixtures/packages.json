@@ -1,0 +1,79 @@
+[
+  {
+    "command": [
+      "apt",
+      "list",
+      "--upgradable"
+    ],
+    "stdout": "Listing...\nexample/stable 2 amd64 [upgradable from: 1]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "dpkg",
+      "--audit"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "apt-cache",
+      "policy"
+    ],
+    "stdout": "Package files:\n 100 /var/lib/dpkg/status\n     release a=now\nPinned packages:",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "dpkg-query",
+      "-W",
+      "-f=${binary:Package}\t${Version}\t${db:Status-Status}\t${Architecture}\n"
+    ],
+    "stdout": "example\t1\tinstalled\tamd64",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "show",
+      "--all",
+      "--no-pager",
+      "-p",
+      "Id",
+      "-p",
+      "LoadState",
+      "-p",
+      "ActiveState",
+      "-p",
+      "SubState",
+      "-p",
+      "UnitFileState",
+      "-p",
+      "FragmentPath",
+      "-p",
+      "MainPID",
+      "-p",
+      "Result",
+      "-p",
+      "ExecMainStatus",
+      "unattended-upgrades.service"
+    ],
+    "stdout": "Id=sample.service\nMainPID=123\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "snap",
+      "list"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  }
+]

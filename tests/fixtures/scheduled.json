@@ -1,0 +1,104 @@
+[
+  {
+    "command": [
+      "systemctl",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-timers",
+      "--all"
+    ],
+    "stdout": "[{\"unit\":\"sample.timer\",\"activates\":\"sample.service\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "crontab",
+      "-l"
+    ],
+    "stdout": "",
+    "stderr": "no crontab for example",
+    "returncode": 1
+  },
+  {
+    "command": [
+      "cat",
+      "/etc/crontab"
+    ],
+    "stdout": "0 6 * * * root echo example",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "--no-pager",
+      "--no-legend",
+      "--plain",
+      "--full",
+      "--output=json",
+      "list-unit-files",
+      "--type=timer"
+    ],
+    "stdout": "[]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "run-parts",
+      "--test",
+      "/etc/cron.hourly"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "run-parts",
+      "--test",
+      "/etc/cron.daily"
+    ],
+    "stdout": "/etc/cron.daily/example",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "run-parts",
+      "--test",
+      "/etc/cron.weekly"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "run-parts",
+      "--test",
+      "/etc/cron.monthly"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "find",
+      "/etc/cron.d",
+      "/etc/profile.d",
+      "-maxdepth",
+      "1",
+      "-printf",
+      "%y\\0%m\\0%U\\0%G\\0%p\\0"
+    ],
+    "stdout": "f\u0000644\u00000\u00000\u0000/etc/cron.d/example\u0000",
+    "stderr": "",
+    "returncode": 0
+  }
+]

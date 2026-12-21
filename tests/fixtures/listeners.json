@@ -1,0 +1,35 @@
+[
+  {
+    "command": [
+      "ss",
+      "-H",
+      "-O",
+      "-tulpne"
+    ],
+    "stdout": "tcp LISTEN 0 128 [::]:443 [::]:*\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "ss",
+      "-s"
+    ],
+    "stdout": "Total: 7\nTCP: 4 (estab 1, closed 0)\nTransport Total IP IPv6\nTCP 4 2 2\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "ss",
+      "-H",
+      "-O",
+      "-tnp",
+      "state",
+      "established"
+    ],
+    "stdout": "0 0 192.0.2.1:8080 192.0.2.2:30000\n",
+    "stderr": "",
+    "returncode": 0
+  }
+]

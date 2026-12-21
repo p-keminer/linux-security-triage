@@ -1,0 +1,65 @@
+[
+  {
+    "command": [
+      "sudo",
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-k",
+      "-b"
+    ],
+    "stdout": "{\"MESSAGE\":\"Sample kernel entry\"}\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "journalctl",
+      "--disk-usage"
+    ],
+    "stdout": "Archived and active journals take up 8.0M in the file system.",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "journalctl",
+      "--list-boots",
+      "--no-pager",
+      "--utc",
+      "--output=json"
+    ],
+    "stdout": "[{\"boot_id\":\"example\"}]",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "journalctl",
+      "--no-pager",
+      "--all",
+      "--output=json",
+      "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
+      "-u",
+      "ssh"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sudo",
+      "cat",
+      "/var/log/auth.log"
+    ],
+    "stdout": "Jan 01 10:00:00 host sshd[42]: example",
+    "stderr": "",
+    "returncode": 0
+  }
+]

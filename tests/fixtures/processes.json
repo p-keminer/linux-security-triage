@@ -1,0 +1,26 @@
+[
+  {
+    "command": [
+      "ps",
+      "-ww",
+      "-eo",
+      "pid=,ppid=,euid=,egid=,stat=,pcpu=,pmem=,comm=",
+      "--sort=pid"
+    ],
+    "stdout": "1 0 0 0 Ss 0.1 0.2 init",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "ps",
+      "-ww",
+      "-eo",
+      "pid=,ppid=,ruid=,rgid=,euid=,egid=,args=",
+      "--sort=pid"
+    ],
+    "stdout": "1 0 0 0 0 0 /sbin/init",
+    "stderr": "",
+    "returncode": 0
+  }
+]

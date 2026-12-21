@@ -1,0 +1,137 @@
+[
+  {
+    "command": [
+      "aa-status",
+      "--json"
+    ],
+    "stdout": "",
+    "stderr": "apparmor filesystem is not mounted.",
+    "returncode": 1
+  },
+  {
+    "command": [
+      "getenforce"
+    ],
+    "stdout": "",
+    "stderr": "command not found",
+    "returncode": 1
+  },
+  {
+    "command": [
+      "getent",
+      "group",
+      "sudo"
+    ],
+    "stdout": "sudo:x:27:example",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "sysctl",
+      "kernel.randomize_va_space",
+      "kernel.kptr_restrict",
+      "kernel.dmesg_restrict",
+      "fs.protected_hardlinks",
+      "fs.protected_symlinks",
+      "net.ipv4.tcp_syncookies",
+      "net.ipv4.icmp_echo_ignore_broadcasts",
+      "kernel.yama.ptrace_scope",
+      "kernel.unprivileged_bpf_disabled",
+      "fs.protected_fifos",
+      "fs.protected_regular"
+    ],
+    "stdout": "kernel.example = 1",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "stat",
+      "--printf=%n\\0%f\\0%u\\0%g\\0%s\\0%Y\\0",
+      "/etc/passwd",
+      "/etc/shadow",
+      "/etc/sudoers"
+    ],
+    "stdout": "/etc/example\u000081a4\u00000\u00000\u000064\u00001700000000\u0000",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "systemctl",
+      "show",
+      "--all",
+      "--no-pager",
+      "-p",
+      "Id",
+      "-p",
+      "LoadState",
+      "-p",
+      "ActiveState",
+      "-p",
+      "SubState",
+      "-p",
+      "UnitFileState",
+      "-p",
+      "FragmentPath",
+      "-p",
+      "MainPID",
+      "-p",
+      "Result",
+      "-p",
+      "ExecMainStatus",
+      "ssh.service",
+      "fail2ban.service"
+    ],
+    "stdout": "Id=sample.service\nMainPID=1\n",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "lsmod"
+    ],
+    "stdout": "Module Size Used by\nexample 1024 0",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "getcap",
+      "-n",
+      "-r",
+      "/usr",
+      "/opt"
+    ],
+    "stdout": "/usr/bin/sample cap_net_raw=ep",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "getfacl",
+      "-n",
+      "-p",
+      "/etc/passwd",
+      "/etc/shadow",
+      "/etc/sudoers"
+    ],
+    "stdout": "# file: /etc/example\nuser::rw-",
+    "stderr": "",
+    "returncode": 0
+  },
+  {
+    "command": [
+      "find",
+      "/etc/sudoers.d",
+      "-maxdepth",
+      "1",
+      "-printf",
+      "%y\\0%m\\0%U\\0%G\\0%p\\0"
+    ],
+    "stdout": "",
+    "stderr": "",
+    "returncode": 0
+  }
+]
