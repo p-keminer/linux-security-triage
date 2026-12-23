@@ -6,6 +6,7 @@
 STATUS_NORMAL_RAW = [
     ["hostnamectl"],  # Host and operating system information
     ["uptime"],  # Uptime and load averages
+    ["free"],  # Memory and swap usage
     ["df"],  # Filesystem disk usage
     ["lsblk"],  # Block devices
     ["timedatectl"]  # System time and synchronization
@@ -14,10 +15,13 @@ STATUS_NORMAL_RAW = [
 STATUS_VERBOSE_RAW = [
     ["hostnamectl"],  # Host and operating system information
     ["uptime"],  # Uptime and load averages
+    ["free", "-h"],  # Human-readable memory and swap usage
     ["df", "-h"],  # Human-readable disk usage
     ["lsblk"],  # Block devices
     ["timedatectl"],  # System time and synchronization
-    ["uname", "-a"]  # Kernel and architecture information
+    ["uname", "-a"],  # Kernel and architecture information
+    ["lscpu"],  # CPU architecture and topology
+    ["findmnt"]  # Mounted filesystems
 ]
 
 STATUS_NORMAL_STRUCTURED = [
@@ -46,11 +50,18 @@ STATUS_VERBOSE_STRUCTURED = [
 ###################
 
 NETWORK_NORMAL_RAW = [
+    ["ip", "-brief", "addr"],  # Compact interface addresses
     ["ip", "link"],  # Network interface state
+    ["ip", "route"],  # IPv4 routing table
+    ["ip", "neigh"],  # Neighbor cache
     ["cat", "/etc/resolv.conf"]  # DNS resolver configuration
 ]
 
 NETWORK_VERBOSE_RAW = [
+    ["ip", "addr"],  # Detailed interface addresses
+    ["ip", "-s", "link"],  # Interface state and statistics
+    ["ip", "route"],  # IPv4 routing table
+    ["ip", "neigh"],  # Neighbor cache
     ["cat", "/etc/resolv.conf"]  # DNS resolver configuration
 ]
 
@@ -72,10 +83,14 @@ NETWORK_VERBOSE_STRUCTURED = [
 # LISTENERCOMMANDS #
 ####################
 
-LISTENERS_NORMAL_RAW = []
+LISTENERS_NORMAL_RAW = [
+    ["ss", "-tuln"]  # Listening TCP and UDP sockets
+]
 
 LISTENERS_VERBOSE_RAW = [
-    ["ss", "-s"]  # Socket statistics
+    ["ss", "-tulpne"],  # Listening sockets with process and extended details
+    ["ss", "-s"],  # Socket statistics
+    ["ss", "-tnp", "state", "established"]  # Established TCP connections
 ]
 
 LISTENERS_NORMAL_STRUCTURED = [
@@ -95,12 +110,14 @@ LISTENERS_VERBOSE_STRUCTURED = [
 
 USERS_NORMAL_RAW = [
     ["id"],  # Current user and group IDs
+    ["who", "-uH"],  # Login sessions with idle times and process IDs
     ["w"],  # Active users and their activities
     ["last", "-n", "20"]  # Last 20 login records
 ]
 
 USERS_VERBOSE_RAW = [
     ["id"],  # Current user and group IDs
+    ["who", "-uH"],  # Login sessions with idle times and process IDs
     ["w"],  # Active users and their activities
     ["last", "-n", "50"],  # Last 50 login records
     ["getent", "passwd"],  # User account database
@@ -173,10 +190,19 @@ PROCESSES_VERBOSE_STRUCTURED = [
 # SERVICECOMMANDS #
 ###################
 
-SERVICES_NORMAL_RAW = []
+SERVICES_NORMAL_RAW = [
+    ["systemctl", "list-units", "--type=service", "--state=running", "--no-pager"],  # Running services
+    ["systemctl", "--failed", "--type=service", "--no-pager"],  # Failed services
+    ["systemctl", "list-sockets", "--all", "--no-pager"]  # Socket units
+]
 
 SERVICES_VERBOSE_RAW = [
-    ["systemd-delta", "--no-pager"]  # Local systemd configuration overrides
+    *SERVICES_NORMAL_RAW,
+    ["systemctl", "list-units", "--type=service", "--all", "--no-pager"],  # Loaded service units
+    ["systemctl", "list-unit-files", "--type=service", "--state=enabled", "--no-pager"],  # Enabled services
+    ["systemd-analyze", "security", "--no-pager"],  # Service security assessment
+    ["systemd-delta", "--no-pager"],  # Local systemd configuration overrides
+    ["systemctl", "--user", "list-unit-files", "--no-pager"]  # User-level unit files
 ]
 
 SERVICES_NORMAL_STRUCTURED = [
@@ -217,6 +243,7 @@ SCHEDULED_NORMAL_RAW = [
 
 SCHEDULED_VERBOSE_RAW = [
     ["systemctl", "list-timers", "--all", "--no-pager"],  # Systemd timers
+    ["systemctl", "list-unit-files", "--type=timer", "--no-pager"],  # Installed timer unit files
     ["crontab", "-l"],  # Current user's cron jobs
     ["cat", "/etc/crontab"],  # System-wide crontab
     ["run-parts", "--test", "/etc/cron.hourly"],  # Eligible hourly cron scripts
@@ -295,6 +322,10 @@ SECURITY_VERBOSE_SUDO_RAW = [
     ["sudo", "ufw", "status", "verbose"],  # UFW firewall configuration
     ["sudo", "sshd", "-T"],  # Effective SSH server configuration
     ["sudo", "fail2ban-client", "status"],  # Fail2ban jail status
+    ["sudo", "find", "/", "-xdev", "-type", "f", "-perm", "-4000"],  # SUID files on root filesystem
+    ["sudo", "find", "/", "-xdev", "-type", "f", "-perm", "-2000"],  # SGID files on root filesystem
+    ["sudo", "find", "/", "-xdev", "-type", "f", "-perm", "-0002"],  # World-writable files on root filesystem
+    ["sudo", "find", "/", "-xdev", "-type", "d", "-perm", "-0002"],  # World-writable directories on root filesystem
     ["sudo", "visudo", "-c"]  # Validate sudo configuration
 ]
 
@@ -412,14 +443,17 @@ LOGS_VERBOSE_RAW = [
     *LOGS_NORMAL_RAW,
     ["journalctl", "-k", "-b", "--no-pager"],  # Kernel logs of current boot
     ["journalctl", "--disk-usage"],  # Journal disk usage
+    ["journalctl", "--list-boots", "--no-pager"],  # Recorded boot sessions
     ["journalctl", "-u", "ssh", "--no-pager"],  # SSH service logs
     ["cat", "/var/log/auth.log"]  # Authentication log
 ]
 
 LOGS_VERBOSE_SUDO_RAW = [
-    *LOGS_NORMAL_RAW,
+    ["sudo", "journalctl", "-b", "-n", "100", "--no-pager"],  # Privileged recent boot logs
+    ["sudo", "journalctl", "-b", "-p", "warning", "-n", "100", "--no-pager"],  # Privileged warnings and higher priorities
     ["sudo", "journalctl", "-k", "-b", "--no-pager"],  # Privileged kernel log access
     ["sudo", "journalctl", "--disk-usage"],  # Journal disk usage with elevated privileges
+    ["sudo", "journalctl", "--list-boots", "--no-pager"],  # Boot history with elevated privileges
     ["sudo", "journalctl", "-u", "ssh", "--no-pager"],  # Privileged SSH log access
     ["sudo", "cat", "/var/log/auth.log"]  # Privileged authentication log access
 ]

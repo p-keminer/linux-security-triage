@@ -60,9 +60,9 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 
 | Voraussetzung | Verwendung |
 | --- | --- |
-| Linux oder WSL2 | Der Collector nutzt Linux-Werkzeuge. Dienste, Sitzungen und Journal hängen von der jeweiligen Systemkonfiguration ab |
+| Linux oder WSL2 | Es werden Linux-Werkzeuge genutzt. Dienste, Sitzungen und Journal hängen von der jeweiligen Systemkonfiguration ab |
 | Python ab 3.10 | Getestet unter Ubuntu 24.04 in WSL2 mit Python 3.10, 3.11 und 3.12. Unter Python 3.10 wird `tomli` mitinstalliert |
-| Linux-Systemwerkzeuge | Die benötigten Befehle richten sich nach den gewählten Kategorien und Optionen |
+| Linux-Systemwerkzeuge | Die benötigten Befehle richten sich nach gewählten Kategorien und Optionen |
 
 #### Entwicklungsvoraussetzungen
 
@@ -123,7 +123,7 @@ python -m pip install -e .
 
 ### Konfiguration
 
-Die Pfade stehen in [config.toml](src/linux_security_triage/config.toml). `reports` und `logs` sind Pflicht. Die Pfade müssen nach Auflösung von `~` absolut sein.
+Die Pfade stehen in [config.toml](src/linux_security_triage/config.toml). `reports` und `logs` sind gefordert. Pfade müssen nach Auflösung von ~ absolut sein.
 
 | Eintrag | Standardpfad | Verwendung |
 | --- | --- | --- |
@@ -152,8 +152,7 @@ chmod 0600 src/linux_security_triage/triage.py
 | Report- und Logverzeichnisse sowie `json/` und `txt/` | `0700` | Lesen, Schreiben und Betreten nur für den Eigentümer |
 | Exportierte JSON- und TXT-Dateien sowie Logdateien | `0600` | Lesen und Schreiben nur für den Eigentümer |
 
->[!IMPORTANT]
->Die automatischen Berechtigungen gelten bei der Neuanlage.
+Die automatischen Berechtigungen gelten bei Neuanlage.
 
 ---
 <a name="dateiberechtigungen-kontrollieren"></a>
@@ -195,7 +194,7 @@ python -m pip install pytest
 
 #### Testen
 >[!WARNING]
->Live-Tests führen mit installierten Linux-Werkzeugen Erfassung und Parsing für alle zehn Kategorien im normalen und ausführlichen Modus aus. Beide Läufe ohne Root-Rechte.
+>Live-Tests führen mit installierten Linux-Werkzeugen Erfassung und Parsing für alle Kategorien im normalen und ausführlichen Modus aus. Beide Läufe ohne Root-Rechte.
 >Standardtests verwenden Beispieldaten, simulierte Systembefehle und temporäre Exportordner.
 
 
@@ -253,6 +252,7 @@ triage --help
 triage --config
 triage --status --output json --export json
 triage --network --listeners --output raw-structured --export json raw-txt
+triage --all --output raw-txt
 ```
 ---
 # Projektkontext

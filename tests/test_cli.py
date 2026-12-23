@@ -309,11 +309,13 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
 ):
     raw_outputs = {
         ("ss", "-tuln"): (
-            b"Netid State Local Address:Port\n"
-            b"tcp LISTEN 127.0.0.1:8080\n"
+            b"Netid State Local Address:Port\ntcp LISTEN 127.0.0.1:8080\n"
         ),
         (
-            "systemctl", "list-units", "--type=service", "--state=running",
+            "systemctl",
+            "list-units",
+            "--type=service",
+            "--state=running",
             "--no-pager",
         ): b"example.service loaded active running Example service\n",
         ("systemctl", "--failed", "--type=service", "--no-pager"): (
@@ -324,14 +326,27 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
         ),
     }
     structured_outputs = {
-        ("ss", "-H", "-O", "-tuln"): b"tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\n",
+        ("ss", "-H", "-O", "-tuln"): b"tcp LISTEN 0 128 127.0.0.1:8080 *:*\n",
         (
-            "systemctl", "--no-pager", "--no-legend", "--plain", "--full",
-            "--output=json", "list-units", "--type=service", "--all",
+            "systemctl",
+            "--no-pager",
+            "--no-legend",
+            "--plain",
+            "--full",
+            "--output=json",
+            "list-units",
+            "--type=service",
+            "--all",
         ): b'[{"unit":"example.service","active":"active","sub":"running"}]\n',
         (
-            "systemctl", "--no-pager", "--no-legend", "--plain", "--full",
-            "--output=json", "list-sockets", "--all",
+            "systemctl",
+            "--no-pager",
+            "--no-legend",
+            "--plain",
+            "--full",
+            "--output=json",
+            "list-sockets",
+            "--all",
         ): b'[{"unit":"example.socket","activates":["example.service"]}]\n',
     }
     responses = {
@@ -342,14 +357,19 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
 
     def execute(command, **options):
         assert tuple(command) in responses, command
-        return subprocess.CompletedProcess(command, 0, responses[tuple(command)], b"")
+        return subprocess.CompletedProcess(
+            command, 0, responses[tuple(command)], b""
+        )
 
     commands.side_effect = execute
     outcome = invoke(
         "--listeners",
         "--services",
-        "-o", "raw-txt",
-        "-e", "raw-structured", "json",
+        "-o",
+        "raw-txt",
+        "-e",
+        "raw-structured",
+        "json",
     )
 
     assert outcome == ExitCode.SUCCESS
@@ -378,13 +398,17 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
                     "receive_queue": 0,
                     "send_queue": 128,
                     "local": {"address": "127.0.0.1", "port": 8080},
-                    "peer": {"address": "0.0.0.0", "port": "*"},
+                    "peer": {"address": "*", "port": "*"},
                 }
             ]
         },
         "services": {
             "service_units": [
-                {"unit": "example.service", "active": "active", "sub": "running"}
+                {
+                    "unit": "example.service",
+                    "active": "active",
+                    "sub": "running",
+                }
             ],
             "socket_units": [
                 {"unit": "example.socket", "activates": ["example.service"]}
