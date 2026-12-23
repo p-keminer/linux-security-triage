@@ -1,0 +1,5 @@
+[paths]
+# allowed: "reports", "logs", "baselines", "history", "analysis"
+# required: "reports", "logs"
+reports = "~/.local/share/linux-security-triage/reports"
+logs = "~/.local/state/linux-security-triage/logs"

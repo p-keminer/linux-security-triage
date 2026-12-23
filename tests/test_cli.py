@@ -7,11 +7,12 @@ from unittest.mock import Mock, call
 
 import pytest
 
-import triage
-from datastructures.enums import ExitCode
-from logic.controller import Controller
-from formatter.base_formatter import Formatter
-
+from linux_security_triage import triage
+from linux_security_triage.config import Config
+from linux_security_triage.datastructures.enums import ExitCode
+from linux_security_triage.datastructures.models import ReportResult
+from linux_security_triage.logic import collector, controller
+from linux_security_triage.logic.controller import Controller
 
 ROOT = Path(__file__).resolve().parents[1]
 SUDO_ARGS = ("--users", "--verbose", "--sudo")
@@ -20,9 +21,14 @@ SUDO_ARGS = ("--users", "--verbose", "--sudo")
 def run_cli(*arguments):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
-    return subprocess.run(
-        [sys.executable, "-B", "triage.py", *arguments],
-        cwd=ROOT, env=env, capture_output=True, encoding="utf-8", timeout=10,
+    return subprocess.run(  # noqa: S603
+        [sys.executable, "-B", "-m", triage.__package__, *arguments],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=10,
+        check=False,
     )
 
 
@@ -32,16 +38,33 @@ def commands(monkeypatch):
         pytest.fail(f"Unexpected system command: {command[0]}")
 
     run = Mock(side_effect=unexpected)
-    monkeypatch.setattr("logic.collector.subprocess.run", run)
+    monkeypatch.setattr(collector.subprocess, "run", run)
     return run
 
 
 @pytest.fixture
-def invoke(monkeypatch):
+def cli_config(monkeypatch, tmp_path):
+    path = tmp_path / "config.toml"
+    reports = json.dumps(str(tmp_path / "configured-reports"))
+    logs = json.dumps(str(tmp_path / "configured-logs"))
+    path.write_text(
+        f"[paths]\nreports = {reports}\nlogs = {logs}\n", encoding="utf-8"
+    )
+
+    def get_config(timestamp):
+        configuration = Config(timestamp)
+        configuration.config_path = path
+        return configuration
+
+    monkeypatch.setattr(controller, "Config", get_config)
+    return path
+
+
+@pytest.fixture
+def invoke(monkeypatch, cli_config, isolated_logging):
     def main(*arguments):
-        monkeypatch.setattr(sys, "argv", ["triage.py", *arguments])
-        monkeypatch.setattr(triage, "config_logs", lambda: None)
-        with pytest.raises(SystemExit) as stopped:
+        monkeypatch.setattr(sys, "argv", [triage.__name__, *arguments])
+        with isolated_logging(), pytest.raises(SystemExit) as stopped:
             triage.main()
         return stopped.value.code
 
@@ -52,13 +75,16 @@ def network_result(command, **options):
     if command == ["locale", "-a"]:
         return subprocess.CompletedProcess(command, 0, b"C.utf8\n", b"")
     if command == ["cat", "/etc/resolv.conf"]:
-        return subprocess.CompletedProcess(command, 0, b"nameserver 192.0.2.1\n", b"")
+        return subprocess.CompletedProcess(
+            command, 0, b"nameserver 192.0.2.1\n", b""
+        )
     if command[0] == "ip":
         return subprocess.CompletedProcess(command, 0, b"[]", b"")
     pytest.fail(f"Unexpected system command: {command[0]}")
 
 
 # COMMAND LINE
+
 
 def test_help_lists_each_format_once_per_option():
     result = run_cli("--help")
@@ -72,10 +98,14 @@ def test_help_lists_each_format_once_per_option():
             assert section.count(name) == 1
 
 
-@pytest.mark.parametrize("arguments, message", [
-    (["--network", "--export", "yaml"], "yaml"),
-    (["--network", "--output"], "expected at least one argument"),
-], ids=["unknown-format", "missing-format"])
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (["--network", "--export", "yaml"], "yaml"),
+        (["--network", "--output"], "expected at least one argument"),
+    ],
+    ids=["unknown-format", "missing-format"],
+)
 def test_invalid_report_formats_return_argument_exit_code(arguments, message):
     result = run_cli(*arguments)
 
@@ -84,22 +114,82 @@ def test_invalid_report_formats_return_argument_exit_code(arguments, message):
     assert "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("arguments, message", [
-    (["--output", "json"], "Choose at least one information flag."),
-    (["--all", "--network", "--export", "json"], "Use --all or individual information flags"),
-    (["--network", "--verbose", "--sudo", "--output", "json"], "--sudo is only supported"),
-], ids=["missing-category", "all-and-category", "sudo-category"])
-def test_invalid_selection_stops_before_running_commands(invoke, commands, arguments, message):
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (["--output", "json"], "Choose at least one information flag."),
+        (
+            ["--all", "--network", "--export", "json"],
+            "Use --all or individual information flags",
+        ),
+        (
+            ["--network", "--verbose", "--sudo", "--output", "json"],
+            "--sudo is only supported",
+        ),
+    ],
+    ids=["missing-category", "all-and-category", "sudo-category"],
+)
+def test_invalid_selection_stops_before_running_commands(
+    capsys, invoke, commands, arguments, message
+):
     outcome = invoke(*arguments)
 
-    assert outcome != ExitCode.SUCCESS
-    assert message in str(outcome)
+    captured = capsys.readouterr()
+    assert outcome == ExitCode.INVALID_ARGUMENTS
+    assert message in captured.err
     commands.assert_not_called()
+
+
+# CONFIGURATION
+
+
+def test_config_only_displays_paths_without_creating_them(
+    invoke, commands, tmp_path, capsys
+):
+    commands.side_effect = network_result
+
+    outcome = invoke("--config")
+
+    terminal = capsys.readouterr().out
+    assert "Configuration: success" in terminal
+    assert str(tmp_path / "configured-reports") in terminal
+    assert str(tmp_path / "configured-logs") in terminal
+    assert not (tmp_path / "configured-reports").exists()
+    assert not (tmp_path / "configured-logs").exists()
+    commands.assert_not_called()
+    assert outcome == ExitCode.SUCCESS
+
+
+@pytest.mark.parametrize("missing", ["reports", "logs"])
+def test_config_only_reports_missing_required_paths(
+    invoke, cli_config, commands, missing, capsys
+):
+    lines = cli_config.read_text(encoding="utf-8").splitlines()
+    cli_config.write_text(
+        "\n".join(
+            line for line in lines if not line.startswith(f"{missing} =")
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    commands.side_effect = network_result
+
+    outcome = invoke("--config")
+
+    terminal = capsys.readouterr().out
+    assert f"Missing required directory entries: {missing}" in terminal
+    assert sorted(path.name for path in cli_config.parent.iterdir()) == [
+        "config.toml"
+    ]
+    assert outcome != ExitCode.SUCCESS
 
 
 # SUDO
 
-def test_declining_sudo_does_not_run_authentication(invoke, commands, monkeypatch, capsys):
+
+def test_declining_sudo_does_not_run_authentication(
+    invoke, commands, monkeypatch, capsys
+):
     monkeypatch.setattr("builtins.input", lambda prompt: "NO")
 
     outcome = invoke(*SUDO_ARGS, "--output", "json")
@@ -109,8 +199,10 @@ def test_declining_sudo_does_not_run_authentication(invoke, commands, monkeypatc
     commands.assert_not_called()
 
 
-def test_sudo_authentication_runs_before_the_collector(commands, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["triage.py", *SUDO_ARGS])
+def test_sudo_authentication_runs_before_the_collector(
+    commands, monkeypatch, cli_config, isolated_logging
+):
+    monkeypatch.setattr(sys, "argv", [triage.__name__, *SUDO_ARGS])
     monkeypatch.setattr("builtins.input", lambda prompt: "YES")
     commands.side_effect = [
         subprocess.CompletedProcess(["sudo", "-v"], 0),
@@ -118,13 +210,22 @@ def test_sudo_authentication_runs_before_the_collector(commands, monkeypatch):
     ]
 
     controller = Controller()
+    report = ReportResult(
+        controller.collector.get_metadata(), controller.timestamp
+    )
+    monkeypatch.setattr(controller, "run_collector", lambda: report)
+
+    with isolated_logging():
+        assert controller.run() == ExitCode.SUCCESS
 
     assert controller.collector.sudo
     assert commands.call_args_list[0] == call(["sudo", "-v"], check=True)
     assert commands.call_args_list[1].args[0] == ["locale", "-a"]
 
 
-def test_sudo_without_stdin_exits_cleanly(invoke, commands, monkeypatch, capsys):
+def test_sudo_without_stdin_exits_cleanly(
+    invoke, commands, monkeypatch, capsys
+):
     monkeypatch.setattr("builtins.input", Mock(side_effect=EOFError))
 
     assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
@@ -132,19 +233,24 @@ def test_sudo_without_stdin_exits_cleanly(invoke, commands, monkeypatch, capsys)
     commands.assert_not_called()
 
 
-@pytest.mark.parametrize("error, message", [
-    pytest.param(
-        subprocess.CalledProcessError(1, ["sudo", "-v"]),
-        "Could not validate sudo privileges",
-        id="authentication-fails",
-    ),
-    pytest.param(
-        FileNotFoundError("sudo"),
-        "Sudo executable was not found",
-        id="sudo-missing",
-    ),
-])
-def test_sudo_authentication_failure_exits_cleanly(invoke, commands, monkeypatch, capsys, error, message):
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        pytest.param(
+            subprocess.CalledProcessError(1, ["sudo", "-v"]),
+            "Could not validate sudo privileges",
+            id="authentication-fails",
+        ),
+        pytest.param(
+            FileNotFoundError("sudo"),
+            "Sudo executable was not found",
+            id="sudo-missing",
+        ),
+    ],
+)
+def test_sudo_authentication_failure_exits_cleanly(
+    invoke, commands, monkeypatch, capsys, *, error, message
+):
     monkeypatch.setattr("builtins.input", lambda prompt: "YES")
     commands.side_effect = error
 
@@ -155,11 +261,15 @@ def test_sudo_authentication_failure_exits_cleanly(invoke, commands, monkeypatch
 
 # REPORTS AND EXIT CODES
 
-def test_cli_can_display_and_export_multiple_formats(invoke, commands, monkeypatch, tmp_path, capsys):
-    commands.side_effect = network_result
-    monkeypatch.setattr(Formatter, "set_path", lambda self: tmp_path / self.format)
 
-    outcome = invoke("--network", "-o", "json", "raw-txt", "-e", "json", "raw-structured")
+def test_cli_can_display_and_export_multiple_formats(
+    invoke, commands, tmp_path, capsys
+):
+    commands.side_effect = network_result
+
+    outcome = invoke(
+        "--network", "-o", "json", "raw-txt", "-e", "json", "raw-structured"
+    )
 
     assert outcome == ExitCode.SUCCESS
     terminal = capsys.readouterr().out
@@ -167,18 +277,125 @@ def test_cli_can_display_and_export_multiple_formats(invoke, commands, monkeypat
     assert "TXT-raw-Report" in terminal
     assert "TXT-structured-Report" not in terminal
 
-    json_reports = list((tmp_path / "json").glob("*.json"))
+    reports_path = tmp_path / "configured-reports"
+    json_reports = list((reports_path / "json").glob("*.json"))
     assert len(json_reports) == 2
-    data_file = next(path for path in json_reports if path.name.startswith("json-data"))
+    data_file = next(
+        path for path in json_reports if path.name.startswith("json-data")
+    )
     data = json.loads(data_file.read_text(encoding="utf-8"))
     assert data["network"]["dns"] == {"nameservers": ["192.0.2.1"]}
-    structured_files = list((tmp_path / "txt").glob("txt-structured-*.txt"))
+    structured_files = list(
+        (reports_path / "txt").glob("txt-structured-*.txt")
+    )
     assert len(structured_files) == 1
-    assert "nameserver 192.0.2.1" in structured_files[0].read_text(encoding="utf-8")
-    assert not list((tmp_path / "txt").glob("txt-raw-*.txt"))
+    assert "nameserver 192.0.2.1" in structured_files[0].read_text(
+        encoding="utf-8"
+    )
+    assert not list((reports_path / "txt").glob("txt-raw-*.txt"))
+
+    (log_file,) = (tmp_path / "configured-logs").glob("log_*.log")
+    timestamp = log_file.stem.removeprefix("log_")
+    assert timestamp
+    assert all(
+        path.stem.endswith(f"-report_{timestamp}")
+        for path in json_reports + structured_files
+    )
+    assert f"JSON-data-Report at {timestamp}" in terminal
 
 
-def test_missing_ip_preserves_dns_and_reports_partial_success(invoke, commands, capsys):
+def test_listeners_and_services_have_raw_text_and_structured_data(
+    invoke, commands, tmp_path, capsys
+):
+    raw_outputs = {
+        ("ss", "-tuln"): (
+            b"Netid State Local Address:Port\n"
+            b"tcp LISTEN 127.0.0.1:8080\n"
+        ),
+        (
+            "systemctl", "list-units", "--type=service", "--state=running",
+            "--no-pager",
+        ): b"example.service loaded active running Example service\n",
+        ("systemctl", "--failed", "--type=service", "--no-pager"): (
+            b"backup.service loaded failed failed Backup service\n"
+        ),
+        ("systemctl", "list-sockets", "--all", "--no-pager"): (
+            b"/run/example.sock example.socket example.service\n"
+        ),
+    }
+    structured_outputs = {
+        ("ss", "-H", "-O", "-tuln"): b"tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:*\n",
+        (
+            "systemctl", "--no-pager", "--no-legend", "--plain", "--full",
+            "--output=json", "list-units", "--type=service", "--all",
+        ): b'[{"unit":"example.service","active":"active","sub":"running"}]\n',
+        (
+            "systemctl", "--no-pager", "--no-legend", "--plain", "--full",
+            "--output=json", "list-sockets", "--all",
+        ): b'[{"unit":"example.socket","activates":["example.service"]}]\n',
+    }
+    responses = {
+        ("locale", "-a"): b"C.utf8\n",
+        **raw_outputs,
+        **structured_outputs,
+    }
+
+    def execute(command, **options):
+        assert tuple(command) in responses, command
+        return subprocess.CompletedProcess(command, 0, responses[tuple(command)], b"")
+
+    commands.side_effect = execute
+    outcome = invoke(
+        "--listeners",
+        "--services",
+        "-o", "raw-txt",
+        "-e", "raw-structured", "json",
+    )
+
+    assert outcome == ExitCode.SUCCESS
+    terminal = capsys.readouterr().out
+    assert "LISTENERS NORMAL" in terminal
+    assert "SERVICES NORMAL" in terminal
+    for output in raw_outputs.values():
+        assert output.decode() in terminal
+
+    reports_path = tmp_path / "configured-reports"
+    (structured_file,) = (reports_path / "txt").glob("txt-structured-*.txt")
+    structured_text = structured_file.read_text(encoding="utf-8")
+    for output in structured_outputs.values():
+        assert output.decode() in structured_text
+        assert output.decode() not in terminal
+    for output in raw_outputs.values():
+        assert output.decode() not in structured_text
+
+    (data_file,) = (reports_path / "json").glob("json-data-*.json")
+    assert json.loads(data_file.read_text(encoding="utf-8")) == {
+        "listeners": {
+            "listeners": [
+                {
+                    "protocol": "tcp",
+                    "state": "LISTEN",
+                    "receive_queue": 0,
+                    "send_queue": 128,
+                    "local": {"address": "127.0.0.1", "port": 8080},
+                    "peer": {"address": "0.0.0.0", "port": "*"},
+                }
+            ]
+        },
+        "services": {
+            "service_units": [
+                {"unit": "example.service", "active": "active", "sub": "running"}
+            ],
+            "socket_units": [
+                {"unit": "example.socket", "activates": ["example.service"]}
+            ],
+        },
+    }
+
+
+def test_missing_ip_preserves_dns_and_reports_partial_success(
+    invoke, commands, capsys
+):
     def execute(command, **options):
         if command[0] == "ip":
             raise FileNotFoundError("ip not found")
@@ -193,7 +410,9 @@ def test_missing_ip_preserves_dns_and_reports_partial_success(invoke, commands, 
     assert '"command_status": "unavailable"' in terminal
 
 
-def test_truncated_ip_json_produces_a_partial_exit_code(invoke, commands, capsys):
+def test_truncated_ip_json_produces_a_partial_exit_code(
+    invoke, commands, capsys
+):
     def execute(command, **options):
         if command == ["ip", "-j", "address", "show"]:
             return subprocess.CompletedProcess(command, 0, b"[", b"")
@@ -221,10 +440,11 @@ def test_missing_ss_reports_failed_collection(invoke, commands, capsys):
     assert '"command_status": "unavailable"' in terminal
 
 
-def test_blocked_export_produces_a_failed_exit_code(invoke, commands, monkeypatch, tmp_path, capsys):
-    blocked = tmp_path / "reports"
+def test_blocked_export_produces_a_failed_exit_code(
+    invoke, commands, tmp_path, capsys
+):
+    blocked = tmp_path / "configured-reports"
     blocked.touch()
-    monkeypatch.setattr(Formatter, "set_path", lambda self: blocked)
     commands.side_effect = network_result
 
     assert invoke("--network", "--export", "json") == ExitCode.FAILED

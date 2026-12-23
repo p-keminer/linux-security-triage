@@ -1,0 +1,145 @@
+[project]
+name = "linux-security-triage"
+version = "0.0.14"
+description = "Linux Security Triage collects system, network and security information from a Linux system in raw and structured form."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Philip Keminer" },
+]
+keywords = [
+    "linux", "security", "triage", "network", "system", "system-information",
+    "cybersecurity", "incident-response", "data-collection"
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: System :: Monitoring",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "tomli; python_version < '3.11'"
+]
+
+[project.urls]
+GitHub = "https://github.com/p-keminer/linux-security-triage/"
+GitLab = "https://gitlab.thga.de/philip.keminer/linux-security-triage"
+
+
+[project.scripts]
+
+triage = "linux_security_triage.triage:main"
+linux-security-triage = "linux_security_triage.triage:main"
+
+[project.optional-dependencies]
+
+[dependency-groups]
+test = [
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+]
+
+lint = [
+    "ruff==0.17.8",
+]
+
+package = [
+    "build==1.6.1",
+    "twine==7.0.0",
+]
+
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+    { include-group = "package" },
+    "pre-commit==4.6.2"
+]
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = [
+    "linux_security_triage",
+    "linux_security_triage.*"
+]
+namespaces = false
+
+[tool.setuptools.package-data]
+linux_security_triage = ["config.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "-v",
+    "-rx",
+    "--cov",
+    "--cov-report=term",
+    "--cov-report=html",
+]
+markers = ["live: Tests executing real Linux commands"]
+
+[tool.coverage.run]
+source = ["linux_security_triage"]
+branch = true
+omit = ["src/linux_security_triage/__main__.py"]
+data_file = "coverage/.coverage"
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+skip_empty = true
+precision = 2
+fail_under = 90.00
+
+[tool.coverage.html]
+directory = "coverage/html"
+
+[tool.coverage.xml]
+output = "coverage/xml/coverage.xml"
+
+[tool.ruff]
+line-length = 79
+unsafe-fixes = false
+show-fixes = true
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "SIM", "S", "ANN", "PL", "C90", "RUF"]
+ignore = [
+    "E501",  # linelength
+    "E701",  # single-line compound statements
+]
+fixable = [
+    "I001",     # sort Imports
+    "F401",     # delete Unused Imports
+    "F541",     # correct f-strings
+    "PLC0207",  # string optimization
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "ANN", "PLR2004", "PLR0913", ]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+skip-magic-trailing-comma = false
+docstring-code-format = true
+docstring-code-line-length = "dynamic"
+
+exclude = ["src/linux_security_triage/datastructures/commands.py"]

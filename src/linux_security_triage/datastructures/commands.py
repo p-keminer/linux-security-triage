@@ -1,5 +1,3 @@
-from datastructures.enums import Categories
-
 ##################
 # STATUSCOMMANDS #
 ##################
@@ -35,7 +33,8 @@ STATUS_NORMAL_STRUCTURED = [
     ]  # Timezone and NTP state
 ]
 
-STATUS_VERBOSE_STRUCTURED = STATUS_NORMAL_STRUCTURED + [
+STATUS_VERBOSE_STRUCTURED = [
+    *STATUS_NORMAL_STRUCTURED,
     ["uname", "-srm"],  # Kernel name, release and architecture
     ["lscpu", "-J"],  # CPU topology in JSON
     ["findmnt", "-J", "-o", "TARGET,SOURCE,FSTYPE,OPTIONS"]  # Mounts and options in JSON
@@ -63,7 +62,8 @@ NETWORK_NORMAL_STRUCTURED = [
     ["cat", "/etc/resolv.conf"]  # DNS resolver configuration
 ]
 
-NETWORK_VERBOSE_STRUCTURED = NETWORK_NORMAL_STRUCTURED + [
+NETWORK_VERBOSE_STRUCTURED = [
+    *NETWORK_NORMAL_STRUCTURED,
     ["ip", "-j", "-s", "link", "show"]  # Interface counters in JSON
 ]
 
@@ -111,7 +111,8 @@ USERS_VERBOSE_RAW = [
 
 SUDO_PERMISSIONS = ["sudo", "-l"] # Current user's permitted sudo commands
 
-USERS_VERBOSE_SUDO_RAW = USERS_VERBOSE_RAW + [
+USERS_VERBOSE_SUDO_RAW = [
+    *USERS_VERBOSE_RAW,
     ["sudo", "lastb", "-n", "50"],  # Last 50 failed login records
     ["loginctl", "list-users"],  # Users tracked by systemd-logind
     SUDO_PERMISSIONS,
@@ -135,7 +136,8 @@ USERS_VERBOSE_STRUCTURED = [
     ["lastlog"]  # Last recorded login per user
 ]
 
-USERS_VERBOSE_SUDO_STRUCTURED = USERS_VERBOSE_STRUCTURED + [
+USERS_VERBOSE_SUDO_STRUCTURED = [
+    *USERS_VERBOSE_STRUCTURED,
     ["sudo", "lastb", "-w", "--time-format", "iso", "-n", "50"],  # Last 50 failed logins with ISO timestamps
     ["loginctl", "--no-legend", "--no-pager", "list-users"],  # Users tracked by logind
     SUDO_PERMISSIONS,
@@ -151,7 +153,8 @@ PROCESSES_NORMAL_RAW = [
     ["ps", "-eo", "pid,user,stat,%cpu,%mem,comm", "--sort=-%cpu"]  # Processes sorted by CPU usage
 ]
 
-PROCESSES_VERBOSE_RAW = PROCESSES_NORMAL_RAW + [
+PROCESSES_VERBOSE_RAW = [
+    *PROCESSES_NORMAL_RAW,
     ["ps", "-eo", "pid,ppid,user,stat,%cpu,%mem,comm", "--forest"],  # Process hierarchy
     ["ps", "-eo", "pid,ppid,user,group,euid,egid,args"]  # Process identities and command lines
 ]
@@ -160,7 +163,8 @@ PROCESSES_NORMAL_STRUCTURED = [
     ["ps", "-ww", "-eo", "pid=,ppid=,euid=,egid=,stat=,pcpu=,pmem=,comm=", "--sort=pid"]  # Process IDs and usage
 ]
 
-PROCESSES_VERBOSE_STRUCTURED = PROCESSES_NORMAL_STRUCTURED + [
+PROCESSES_VERBOSE_STRUCTURED = [
+    *PROCESSES_NORMAL_STRUCTURED,
     ["ps", "-ww", "-eo", "pid=,ppid=,ruid=,rgid=,euid=,egid=,args=", "--sort=pid"]  # Process identities and arguments
 ]
 
@@ -186,7 +190,8 @@ SERVICES_NORMAL_STRUCTURED = [
     ]  # Loaded socket units
 ]
 
-SERVICES_VERBOSE_STRUCTURED = SERVICES_NORMAL_STRUCTURED + [
+SERVICES_VERBOSE_STRUCTURED = [
+    *SERVICES_NORMAL_STRUCTURED,
     [
         "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-unit-files", "--type=service"
@@ -233,7 +238,8 @@ SCHEDULED_NORMAL_STRUCTURED = [
     ["cat", "/etc/crontab"]  # System-wide crontab
 ]
 
-SCHEDULED_VERBOSE_STRUCTURED = SCHEDULED_NORMAL_STRUCTURED + [
+SCHEDULED_VERBOSE_STRUCTURED = [
+    *SCHEDULED_NORMAL_STRUCTURED,
     [
         "systemctl", "--no-pager", "--no-legend", "--plain", "--full", "--output=json",
         "list-unit-files", "--type=timer"
@@ -272,7 +278,8 @@ SECURITY_NORMAL_RAW = [
     ]  # Kernel hardening settings
 ]
 
-SECURITY_VERBOSE_RAW = SECURITY_NORMAL_RAW + [
+SECURITY_VERBOSE_RAW = [
+    *SECURITY_NORMAL_RAW,
     ["stat", "/etc/passwd", "/etc/shadow", "/etc/sudoers"],  # Sensitive file metadata and permissions
     ["systemctl", "status", "ssh", "--no-pager"],  # SSH service status
     ["systemctl", "status", "fail2ban", "--no-pager"],  # Fail2ban service status
@@ -282,7 +289,8 @@ SECURITY_VERBOSE_RAW = SECURITY_NORMAL_RAW + [
     ["ls", "-la", "/etc/sudoers.d"]  # Additional sudo configuration files
 ]
 
-SECURITY_VERBOSE_SUDO_RAW = SECURITY_VERBOSE_RAW + [
+SECURITY_VERBOSE_SUDO_RAW = [
+    *SECURITY_VERBOSE_RAW,
     ["sudo", "nft", "list", "ruleset"],  # nftables firewall rules
     ["sudo", "ufw", "status", "verbose"],  # UFW firewall configuration
     ["sudo", "sshd", "-T"],  # Effective SSH server configuration
@@ -310,7 +318,8 @@ SECURITY_NORMAL_STRUCTURED = [
     ]  # Kernel hardening settings
 ]
 
-SECURITY_VERBOSE_STRUCTURED = SECURITY_NORMAL_STRUCTURED + [
+SECURITY_VERBOSE_STRUCTURED = [
+    *SECURITY_NORMAL_STRUCTURED,
     [
         "stat", r"--printf=%n\0%f\0%u\0%g\0%s\0%Y\0", "/etc/passwd", "/etc/shadow", "/etc/sudoers"
     ],  # NUL-terminated security file metadata
@@ -327,7 +336,8 @@ SECURITY_VERBOSE_STRUCTURED = SECURITY_NORMAL_STRUCTURED + [
     ["find", "/etc/sudoers.d", "-maxdepth", "1", "-printf", r"%y\0%m\0%U\0%G\0%p\0"]  # Sudo policy file metadata
 ]
 
-SECURITY_VERBOSE_SUDO_STRUCTURED = SECURITY_VERBOSE_STRUCTURED + [
+SECURITY_VERBOSE_SUDO_STRUCTURED = [
+    *SECURITY_VERBOSE_STRUCTURED,
     ["sudo", "nft", "-j", "list", "ruleset"],  # Active nftables ruleset in JSON
     ["sudo", "ufw", "status", "verbose"],  # UFW firewall configuration
     ["sudo", "sshd", "-T"],  # Effective SSH server configuration
@@ -356,7 +366,8 @@ PACKAGES_NORMAL_RAW = [
     ["apt-cache", "policy"]  # Package sources and priorities
 ]
 
-PACKAGES_VERBOSE_RAW = PACKAGES_NORMAL_RAW + [
+PACKAGES_VERBOSE_RAW = [
+    *PACKAGES_NORMAL_RAW,
     [
         "dpkg-query", "-W", "-f=${binary:Package}\t${Version}\t${db:Status-Status}\t${Architecture}\n"
     ],  # Package name, version, status and architecture as TSV
@@ -371,7 +382,8 @@ PACKAGES_NORMAL_STRUCTURED = [
     ["apt-cache", "policy"]  # Package sources and priorities
 ]
 
-PACKAGES_VERBOSE_STRUCTURED = PACKAGES_NORMAL_STRUCTURED + [
+PACKAGES_VERBOSE_STRUCTURED = [
+    *PACKAGES_NORMAL_STRUCTURED,
     [
         "dpkg-query", "-W", "-f=${binary:Package}\t${Version}\t${db:Status-Status}\t${Architecture}\n"
     ],  # Package name, version, status and architecture as TSV
@@ -396,14 +408,16 @@ LOGS_NORMAL_RAW = [
     ["journalctl", "-b", "-p", "warning", "-n", "100", "--no-pager"]  # Recent warnings and higher priorities
 ]
 
-LOGS_VERBOSE_RAW = LOGS_NORMAL_RAW + [
+LOGS_VERBOSE_RAW = [
+    *LOGS_NORMAL_RAW,
     ["journalctl", "-k", "-b", "--no-pager"],  # Kernel logs of current boot
     ["journalctl", "--disk-usage"],  # Journal disk usage
     ["journalctl", "-u", "ssh", "--no-pager"],  # SSH service logs
     ["cat", "/var/log/auth.log"]  # Authentication log
 ]
 
-LOGS_VERBOSE_SUDO_RAW = LOGS_NORMAL_RAW + [
+LOGS_VERBOSE_SUDO_RAW = [
+    *LOGS_NORMAL_RAW,
     ["sudo", "journalctl", "-k", "-b", "--no-pager"],  # Privileged kernel log access
     ["sudo", "journalctl", "--disk-usage"],  # Journal disk usage with elevated privileges
     ["sudo", "journalctl", "-u", "ssh", "--no-pager"],  # Privileged SSH log access
@@ -425,7 +439,8 @@ LOGS_NORMAL_STRUCTURED = [
     ]  # Last 100 warnings or higher in NDJSON
 ]
 
-LOGS_VERBOSE_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
+LOGS_VERBOSE_STRUCTURED = [
+    *LOGS_NORMAL_STRUCTURED,
     [
         "journalctl", "--no-pager", "--all", "--output=json",
         "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
@@ -443,7 +458,8 @@ LOGS_VERBOSE_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
     ["cat", "/var/log/auth.log"]  # Authentication log
 ]
 
-LOGS_VERBOSE_SUDO_STRUCTURED = LOGS_NORMAL_STRUCTURED + [
+LOGS_VERBOSE_SUDO_STRUCTURED = [
+    *LOGS_NORMAL_STRUCTURED,
     [
         "sudo", "journalctl", "--no-pager", "--all", "--output=json",
         "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
