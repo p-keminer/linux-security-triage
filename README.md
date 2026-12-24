@@ -187,7 +187,7 @@ sudo chown -R "$(id -un):$(id -gn)" .
 #### Testumgebung einrichten
 
 ```bash
-python -m pip install pytest
+python -m pip install -e . --group test
 ```
 ---
 <a name="testen"></a>
@@ -1150,8 +1150,8 @@ chmod 0600 src/linux_security_triage/triage.py
 | Report and log directories and `json/` and `txt/` subdirectories | `0700` | Owner-only read, write and traverse |
 | Exported JSON and TXT files and log files | `0600` | Owner-only read and write |
 
->[!IMPORTANT]
->The automatic permissions apply at creation.
+
+The automatic permissions apply at creation.
 
 ---
 <a id="en-check-file-permissions"></a>
@@ -1186,7 +1186,7 @@ sudo chown -R "$(id -un):$(id -gn)" .
 #### Set up the test environment
 
 ```bash
-python -m pip install pytest
+python -m pip install -e . --group test
 ```
 ---
 <a id="en-testing"></a>

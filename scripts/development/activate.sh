@@ -19,4 +19,4 @@ if [ ! -f "$VENV_ACTIVATE" ]; then
 fi
 
 export TRIAGE_ROOT
-source "$VENV_ACTIVATE" && echo "VENV ACTIVE"
+source "$VENV_ACTIVATE"

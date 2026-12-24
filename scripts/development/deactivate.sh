@@ -15,5 +15,5 @@ if ! declare -F deactivate >/dev/null; then
   return 3
 fi
 
-deactivate && echo "VENV INACTIVE"
+deactivate
 unset TRIAGE_ROOT VENV_ACTIVATE
