@@ -209,6 +209,18 @@ def test_memory_invalid_rows_do_not_hide_valid_rows(parser):
         }
 
 
+def test_memory_keeps_known_rows_when_an_extra_row_is_unrecognized(parser):
+    assert parser.parse_memory(
+        b"total used free\nMem: 10 2 8\nZswap: 1 1 0\nSwap: 4 0 4\n"
+    ) == ParsingResult(
+        {
+            "memory": {"total": 10, "used": 2, "free": 8},
+            "swap": {"total": 4, "used": 0, "free": 4},
+        },
+        ParsingStatus.PARTIAL,
+    )
+
+
 def test_disk_unchanged_bytes_and_mountpoint_spaces(parser):
     data = (
         HEADER
@@ -322,6 +334,8 @@ def test_uptime_rejects_malformed_input(parser):
         b"",
         b"\xff",
         b"1 2\n",
+        b"1\n3 4 5 1/2 3",
+        b"1 2\n3 4 5 1/2",
         b"1 2\n3 4 5 1-2 3",
         b"1 2\n3 a 5 1/2 3",
         b"1 2\n3 4 5 1/a 3",

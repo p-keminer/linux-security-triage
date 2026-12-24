@@ -161,20 +161,28 @@ class Controller:
 
     def check_args(self) -> None:
 
-        flags = [
+        categorie_flags = [
             getattr(self.args, categorie) for categorie in self.categories
         ]
+        other_flags_excluded_config = [
+            *categorie_flags,
+            self.args.all,
+            self.args.export,
+            self.args.output,
+            self.args.verbose,
+            self.args.sudo
+        ]
 
-        if self.args.config and (self.args.all or any(flags)):
+        if self.args.config and any(other_flags_excluded_config):
             print("Use --config alone, without other flags.", file=sys.stderr)
             sys.exit(ExitCode.INVALID_ARGUMENTS)
-        if self.args.all and any(flags):
+        if self.args.all and any(categorie_flags):
             print(
                 "Use --all or individual information flags, not both.",
                 file=sys.stderr,
             )
             sys.exit(ExitCode.INVALID_ARGUMENTS)
-        if not (self.args.all or any(flags) or self.args.config):
+        if not (self.args.all or any(categorie_flags) or self.args.config):
             print("Choose at least one information flag.", file=sys.stderr)
             sys.exit(ExitCode.INVALID_ARGUMENTS)
         if self.args.sudo and not (
@@ -194,10 +202,13 @@ class Controller:
             return
 
         try:
-            if (
-                input("Allow triage to request sudo privileges? [YES/NO] ")
-                == "YES"
-            ):
+            print(
+                "Allow triage to request sudo privileges? [YES/NO] ",
+                file=sys.stderr,
+                end="",
+                flush=True,
+            )
+            if input() == "YES":
                 subprocess.run(["sudo", "-v"], check=True)
                 return
 
@@ -271,6 +282,10 @@ class Controller:
             return evaluate_exitcode([status])
 
         if status != ProcessingStatus.SUCCESS:
+            print(
+                "Configuration failed. Use --config for details.",
+                file=sys.stderr,
+            )
             return evaluate_exitcode([status])
 
         return None

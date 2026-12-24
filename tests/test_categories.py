@@ -178,6 +178,67 @@ def test_security_preserves_valid_settings_from_a_failed_source(cmd):
     assert data["sudoers_validation"] == ["/etc/sudoers: parsed OK"]
 
 
+def test_security_preserves_namespaced_caps_and_effective_acl_entries(cmd):
+    data, issues = parse(
+        "security",
+        cmd(
+            "getcap",
+            "-n",
+            "-r",
+            "/usr",
+            data=(
+                b"/usr/bin/sample cap_net_bind_service=ep [rootid=100000]\n"
+                b"/usr/bin/ping cap_net_raw=ep\n"
+            ),
+        ),
+        cmd(
+            "getfacl",
+            "-n",
+            "-p",
+            "/srv/app",
+            "/srv/cache",
+            data=(
+                b"# file: /srv/app\n# owner: 0\n"
+                b"user::rwx\ngroup:1001:rwx\t#effective:r-x\n"
+                b"mask::r-x\nother::---\n\n"
+                b"# file\nuser::rw-\n"
+            ),
+        ),
+    )
+
+    assert data["file_capabilities"] == [
+        {
+            "path": "/usr/bin/sample",
+            "capabilities": "cap_net_bind_service=ep",
+            "root_id": 100000,
+        },
+        {"path": "/usr/bin/ping", "capabilities": "cap_net_raw=ep"},
+    ]
+    assert data["file_acls"] == [
+        {
+            "path": "/srv/app",
+            "owner": "0",
+            "entries": [
+                {"kind": "user", "qualifier": "", "permissions": "rwx"},
+                {
+                    "kind": "group",
+                    "qualifier": "1001",
+                    "permissions": "rwx",
+                    "effective": "r-x",
+                },
+                {"kind": "mask", "qualifier": "", "permissions": "r-x"},
+                {"kind": "other", "qualifier": "", "permissions": "---"},
+            ],
+        }
+    ]
+    assert issues == {
+        "file_acls": {
+            "command_status": CommandStatus.SUCCESS,
+            "parsing_status": ParsingStatus.PARTIAL,
+        }
+    }
+
+
 def test_users_parses_login_history_groups_and_password_status(cmd):
     data, issues = parse(
         "users",
@@ -203,6 +264,65 @@ def test_users_parses_login_history_groups_and_password_status(cmd):
     assert data["password_status"][0]["inactive_days"] == -1
     assert data["groups"][0]["members"] == ["x", "y"]
     assert data["logind_users"][0]["uid"] == 1000
+
+
+def test_users_preserves_boot_and_remote_login_details(cmd):
+    data, issues = parse(
+        "users",
+        cmd(
+            "last",
+            "-w",
+            "--time-format",
+            "iso",
+            data=(
+                b"reboot system boot 6.8.0-60-generic "
+                b"2025-01-02T03:04:05+00:00 still running\n"
+            ),
+        ),
+        cmd(
+            "who",
+            "-u",
+            data=b"operator pts/3 2025-01-02 03:06 . 1142 (192.0.2.3)\n",
+        ),
+        cmd(
+            "lastlog",
+            data=(
+                b"Username Port From Latest\n"
+                b"operator pts/3 192.0.2.3 Thu Jan  2 03:06:00 +0000 2025\n"
+                b"backup **Never logged in**\n"
+            ),
+        ),
+    )
+
+    assert not issues
+    assert data["login_history"] == [
+        {
+            "user": "reboot",
+            "terminal": "system boot",
+            "source": "6.8.0-60-generic",
+            "login_at": "2025-01-02T03:04:05+00:00",
+            "status": "still running",
+        }
+    ]
+    assert data["login_sessions"] == [
+        {
+            "user": "operator",
+            "terminal": "pts/3",
+            "login_at": "2025-01-02 03:06",
+            "idle": ".",
+            "pid": 1142,
+            "source": "192.0.2.3",
+        }
+    ]
+    assert data["last_login"] == [
+        {
+            "user": "operator",
+            "terminal": "pts/3",
+            "source": "192.0.2.3",
+            "last_login": "Thu Jan  2 03:06:00 +0000 2025",
+        },
+        {"user": "backup", "last_login": None},
+    ]
 
 
 def test_listeners_keeps_valid_ipv6_and_established_connections(cmd):
@@ -234,6 +354,63 @@ def test_listeners_keeps_valid_ipv6_and_established_connections(cmd):
     }
 
 
+def test_listeners_keep_socket_metadata_and_counters_after_truncation(cmd):
+    data, issues = parse(
+        "listeners",
+        cmd(
+            "ss",
+            "-H",
+            "-O",
+            "-tulpne",
+            data=(
+                b"tcp LISTEN 0 128 127.0.0.1:8080 *:* uid:1001 ino:1423 sk:1\n"
+                b"tcp LISTEN 0 128 127.0.0.1:3306 0.0.0.0"
+            ),
+        ),
+        cmd(
+            "ss",
+            "-s",
+            data=(
+                b"Total: 7\nTCP: 4 (estab 1, closed 0)\n"
+                b"Transport Total IP IPv6\nTCP 4 2 2\nRAW 1 - 1\nUDP 2 2"
+            ),
+        ),
+    )
+
+    assert data["listeners"] == [
+        {
+            "protocol": "tcp",
+            "state": "LISTEN",
+            "receive_queue": 0,
+            "send_queue": 128,
+            "local": {"address": "127.0.0.1", "port": 8080},
+            "peer": {"address": "*", "port": "*"},
+            "uid": 1001,
+            "ino": 1423,
+            "sk": "1",
+            "details": "uid:1001 ino:1423 sk:1",
+        }
+    ]
+    assert data["socket_summary"] == {
+        "total": {"total": 7},
+        "tcp": {"total": 4, "estab": 1, "closed": 0},
+        "transports": {
+            "TCP": {"total": 4, "ip": 2, "ipv6": 2},
+            "RAW": {"total": 1, "ipv6": 1},
+        },
+    }
+    assert issues == {
+        "listeners": {
+            "command_status": "success",
+            "parsing_status": "partial",
+        },
+        "socket_summary": {
+            "command_status": "success",
+            "parsing_status": "partial",
+        },
+    }
+
+
 def test_packages_distinguishes_empty_audit_from_missing_snap(cmd):
     data, issues = parse(
         "packages",
@@ -256,6 +433,66 @@ def test_packages_distinguishes_empty_audit_from_missing_snap(cmd):
     assert data["package_audit"] == []
     assert issues == {
         "snaps": {"command_status": "unavailable", "parsing_status": None}
+    }
+
+
+def test_packages_preserve_pins_and_valid_records_around_truncation(cmd):
+    data, issues = parse(
+        "packages",
+        cmd(
+            "apt-cache",
+            "policy",
+            data=(
+                b"Package files:\n 100 /var/lib/dpkg/status\n"
+                b"     release a=now\nPinned packages:\n"
+                b"     sample -> 2.0 with priority 1001\n"
+            ),
+        ),
+        cmd(
+            "snap",
+            "list",
+            data=(
+                b"Name Version Rev Tracking Publisher Notes\n"
+                b"core22 20250102 1234 latest/stable canonical** base\n"
+                b"lxd 5.21"
+            ),
+        ),
+        cmd(
+            "dpkg",
+            "-V",
+            data=b"missing     /usr/bin/sample\n??5?????? c",
+        ),
+    )
+
+    assert data["package_policy"] == {
+        "sources": [
+            {
+                "priority": 100,
+                "source": "/var/lib/dpkg/status",
+                "release": "a=now",
+            }
+        ],
+        "pinned_packages": ["sample -> 2.0 with priority 1001"],
+    }
+    assert data["snaps"] == [
+        {
+            "name": "core22",
+            "version": "20250102",
+            "revision": "1234",
+            "channel": "latest/stable",
+            "publisher": "canonical**",
+            "notes": "base",
+        }
+    ]
+    assert data["package_verification"] == [
+        {"flags": "missing", "path": "/usr/bin/sample"}
+    ]
+    assert issues == {
+        "snaps": {"command_status": "success", "parsing_status": "partial"},
+        "package_verification": {
+            "command_status": "success",
+            "parsing_status": "partial",
+        },
     }
 
 
@@ -298,7 +535,11 @@ def test_logs_keep_journal_entries_around_a_malformed_line(cmd):
             "journalctl",
             "--output=json",
             "-b",
-            data=b'{"MESSAGE":[12,34],"TIME":null}\nmalformed\n',
+            data=(
+                b'{"MESSAGE":[12,34],"TIME":null}\n\n'
+                b"malformed\n[]\n"
+                b'{"MESSAGE":"Reached target Multi-User System"}\n'
+            ),
         ),
         cmd(
             "sudo",
@@ -315,11 +556,47 @@ def test_logs_keep_journal_entries_around_a_malformed_line(cmd):
         ),
     )
 
-    assert data["journal"] == [{"MESSAGE": [12, 34], "TIME": None}]
+    assert data["journal"] == [
+        {"MESSAGE": [12, 34], "TIME": None},
+        {"MESSAGE": "Reached target Multi-User System"},
+    ]
     assert data["boot_history"] == [{"boot_id": "test"}]
     assert data["authentication_log"][0]["pid"] == 23
     assert issues == {
         "journal": {"command_status": "success", "parsing_status": "partial"}
+    }
+
+
+def test_logs_keep_pidless_and_unstructured_authentication_entries(cmd):
+    data, issues = parse(
+        "logs",
+        cmd(
+            "cat",
+            "/var/log/auth.log",
+            data=(
+                b"2025-01-02T03:06:00+00:00 host sudo: operator requested a session\n"
+                b"  session audit continuation\n"
+            ),
+        ),
+        cmd("journalctl", "--disk-usage"),
+    )
+
+    assert data == {
+        "authentication_log": [
+            {
+                "timestamp": "2025-01-02T03:06:00+00:00",
+                "host": "host",
+                "program": "sudo",
+                "message": "operator requested a session",
+            },
+            {"message": "session audit continuation"},
+        ]
+    }
+    assert issues == {
+        "journal_disk_usage": {
+            "command_status": CommandStatus.SUCCESS,
+            "parsing_status": ParsingStatus.INVALID,
+        }
     }
 
 
@@ -366,6 +643,36 @@ def test_services_preserve_nested_socket_data_and_override_diff(cmd):
     assert data["socket_units"][0]["activates"] == ["a", "b"]
     assert data["configuration_overrides"][0]["target"] == "/etc/b"
     assert data["configuration_overrides"][0]["diff"] == ["+ line"]
+
+
+def test_services_preserve_override_paths_in_partial_stdout():
+    command = CommandResult(
+        ["systemd-delta", "--no-pager"],
+        3,
+        CommandStatus.TIMEOUT,
+        stdout=(
+            b"[OVERRIDDEN] /etc/systemd/system/a.service"
+            b" -> /usr/lib/systemd/system/a.service\n"
+            b"[EXTENDED] /etc/systemd/system/b.service"
+        ),
+    )
+
+    data, issues = parse("services", command)
+
+    assert data["configuration_overrides"] == [
+        {
+            "status": "overridden",
+            "path": "/etc/systemd/system/a.service",
+            "target": "/usr/lib/systemd/system/a.service",
+        },
+        {"status": "extended", "path": "/etc/systemd/system/b.service"},
+    ]
+    assert issues == {
+        "configuration_overrides": {
+            "command_status": CommandStatus.TIMEOUT,
+            "parsing_status": ParsingStatus.SUCCESS,
+        }
+    }
 
 
 def test_parser_keeps_metadata_and_ignores_raw_only_report(cmd):

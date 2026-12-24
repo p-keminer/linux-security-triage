@@ -81,7 +81,7 @@ class Config:
                 self.dirs = tomllib.load(file)
         except FileNotFoundError as e:
             self.logger.debug(
-                f"ERROR: {e}Could not found config.toml, returned"
+                f"ERROR: {e}Could not find config.toml, returned"
             )
             self.result.statuses.append(ConfigStatus.UNAVAILABLE)
             return False
@@ -139,7 +139,15 @@ class Config:
                 self.result.statuses.append(ConfigStatus.INVALID)
                 continue
 
-            dir_path = Path(datatype).expanduser()
+            try:
+                dir_path = Path(datatype).expanduser()
+            except RuntimeError as e:
+                self.logger.debug(
+                    f"Error: {e}\nInvalid User name, continued"
+                )
+                self.result.statuses.append(ConfigStatus.INVALID)
+                continue
+
             if not dir_path.is_absolute():
                 self.logger.debug(
                     f"Expected absolute Path, got {dir_path} instead, continued"

@@ -9,7 +9,7 @@ import pytest
 
 from linux_security_triage import triage
 from linux_security_triage.config import Config
-from linux_security_triage.datastructures.enums import ExitCode
+from linux_security_triage.datastructures.enums import Categories, ExitCode
 from linux_security_triage.datastructures.models import ReportResult
 from linux_security_triage.logic import collector, controller
 from linux_security_triage.logic.controller import Controller
@@ -126,8 +126,16 @@ def test_invalid_report_formats_return_argument_exit_code(arguments, message):
             ["--network", "--verbose", "--sudo", "--output", "json"],
             "--sudo is only supported",
         ),
+        (["--config", "--all"], "Use --config alone"),
+        (["--config", "--network"], "Use --config alone"),
     ],
-    ids=["missing-category", "all-and-category", "sudo-category"],
+    ids=[
+        "missing-category",
+        "all-and-category",
+        "sudo-category",
+        "config-and-all",
+        "config-and-category",
+    ],
 )
 def test_invalid_selection_stops_before_running_commands(
     capsys, invoke, commands, arguments, message
@@ -184,18 +192,44 @@ def test_config_only_reports_missing_required_paths(
     assert outcome != ExitCode.SUCCESS
 
 
+@pytest.mark.parametrize("argument", ["--config", "--status"])
+def test_missing_configuration_stops_before_creating_reports(
+    invoke, cli_config, commands, capsys, argument
+):
+    cli_config.unlink()
+
+    assert invoke(argument) == ExitCode.FAILED
+
+    terminal = capsys.readouterr().out
+    if argument == "--config":
+        assert "Configuration: failed" in terminal
+    assert "Configured directories" not in terminal
+    assert list(cli_config.parent.iterdir()) == []
+    commands.assert_not_called()
+
+
 # SUDO
 
 
 def test_declining_sudo_does_not_run_authentication(
     invoke, commands, monkeypatch, capsys
 ):
-    monkeypatch.setattr("builtins.input", lambda prompt: "NO")
+    prompt = "Allow triage to request sudo privileges? [YES/NO]"
+
+    def decline():
+        captured = capsys.readouterr()
+        assert prompt in captured.err
+        assert prompt not in captured.out
+        return "NO"
+
+    monkeypatch.setattr("builtins.input", decline)
 
     outcome = invoke(*SUDO_ARGS, "--output", "json")
 
     assert outcome == ExitCode.FAILED
-    assert "Sudo privileges were not granted" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "Sudo privileges were not granted" in captured.err
+    assert prompt not in captured.out
     commands.assert_not_called()
 
 
@@ -203,7 +237,7 @@ def test_sudo_authentication_runs_before_the_collector(
     commands, monkeypatch, cli_config, isolated_logging
 ):
     monkeypatch.setattr(sys, "argv", [triage.__name__, *SUDO_ARGS])
-    monkeypatch.setattr("builtins.input", lambda prompt: "YES")
+    monkeypatch.setattr("builtins.input", lambda: "YES")
     commands.side_effect = [
         subprocess.CompletedProcess(["sudo", "-v"], 0),
         subprocess.CompletedProcess(["locale", "-a"], 0, b"C.utf8\n", b""),
@@ -251,7 +285,7 @@ def test_sudo_without_stdin_exits_cleanly(
 def test_sudo_authentication_failure_exits_cleanly(
     invoke, commands, monkeypatch, capsys, *, error, message
 ):
-    monkeypatch.setattr("builtins.input", lambda prompt: "YES")
+    monkeypatch.setattr("builtins.input", lambda: "YES")
     commands.side_effect = error
 
     assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
@@ -274,6 +308,7 @@ def test_cli_can_display_and_export_multiple_formats(
     assert outcome == ExitCode.SUCCESS
     terminal = capsys.readouterr().out
     assert "JSON-data-Report" in terminal
+    assert "}\n\nJSON-issues-Report" in terminal
     assert "TXT-raw-Report" in terminal
     assert "TXT-structured-Report" not in terminal
 
@@ -415,6 +450,110 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
             ],
         },
     }
+
+
+def test_all_exports_both_profiles_across_categories(
+    invoke, commands, tmp_path, capsys
+):
+    stdout = {
+        ("locale", "-a"): b"C.utf8\n",
+        ("cat", "/etc/resolv.conf"): b"nameserver 192.0.2.1\n",
+        ("ss", "-tuln"): b"tcp LISTEN 127.0.0.1:8080\n",
+        ("ss", "-H", "-O", "-tuln"): b"tcp LISTEN 0 128 127.0.0.1:8080 *:*\n",
+    }
+
+    def execute(command, **options):
+        if tuple(command) not in stdout:
+            raise FileNotFoundError(command[0])
+        return subprocess.CompletedProcess(
+            command, 0, stdout[tuple(command)], b""
+        )
+
+    commands.side_effect = execute
+    outcome = invoke("--all", "--export", "json", "raw-txt", "raw-structured")
+    assert outcome == ExitCode.PARTIAL
+
+    reports = tmp_path / "configured-reports"
+    (raw_file,) = (reports / "txt").glob("txt-raw-*.txt")
+    (structured_file,) = (reports / "txt").glob("txt-structured-*.txt")
+    raw = raw_file.read_text(encoding="utf-8")
+    structured = structured_file.read_text(encoding="utf-8")
+    for category in Categories:
+        assert f"[ {category.value.upper()} NORMAL ]" in raw
+        assert f"[ {category.value.upper()} NORMAL ]" in structured
+    assert "tcp LISTEN 127.0.0.1:8080" in raw
+    assert "tcp LISTEN 0 128 127.0.0.1:8080 *:*" in structured
+    assert "Output written to:" in capsys.readouterr().out
+
+    (data_file,) = (reports / "json").glob("json-data-*.json")
+    (issues_file,) = (reports / "json").glob("json-issues-*.json")
+    data = json.loads(data_file.read_text(encoding="utf-8"))
+    issues = json.loads(issues_file.read_text(encoding="utf-8"))
+    assert set(data) == {"network", "listeners"}
+    assert data["network"]["dns"] == {"nameservers": ["192.0.2.1"]}
+    assert data["listeners"]["listeners"][0]["local"] == {
+        "address": "127.0.0.1",
+        "port": 8080,
+    }
+    assert issues["status"]["hostname"] == {
+        "command_status": "unavailable",
+        "parsing_status": None,
+    }
+
+
+def test_partial_journal_exports_data_and_preserves_source_errors(
+    invoke, commands, tmp_path, capsys
+):
+    entry = b'{"MESSAGE":"Started OpenSSH server","PRIORITY":"6"}\n'
+    truncated = b'{"MESSAGE":"Starting'
+    timeout_warning = b"Journal read stalled\n"
+    denial = b"Failed to open journal files: Permission denied\n"
+
+    def execute(command, **options):
+        if command == ["locale", "-a"]:
+            return subprocess.CompletedProcess(command, 0, b"C.utf8\n", b"")
+        assert command[0] == "journalctl"
+        if "--output=json" not in command:
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+        if "-p" in command:
+            return subprocess.CompletedProcess(command, 1, b"", denial)
+        raise subprocess.TimeoutExpired(
+            command,
+            options["timeout"],
+            output=entry + truncated,
+            stderr=timeout_warning,
+        )
+
+    commands.side_effect = execute
+    outcome = invoke("--logs", "--export", "json", "raw-structured")
+    assert outcome == ExitCode.PARTIAL
+
+    reports = tmp_path / "configured-reports"
+    (data_file,) = (reports / "json").glob("json-data-*.json")
+    (issues_file,) = (reports / "json").glob("json-issues-*.json")
+    (raw_file,) = (reports / "txt").glob("txt-structured-*.txt")
+    assert json.loads(data_file.read_text(encoding="utf-8")) == {
+        "logs": {
+            "journal": [{"MESSAGE": "Started OpenSSH server", "PRIORITY": "6"}]
+        }
+    }
+    assert json.loads(issues_file.read_text(encoding="utf-8")) == {
+        "logs": {
+            "journal": {
+                "command_status": "timeout",
+                "parsing_status": "partial",
+            },
+            "journal_warnings": {
+                "command_status": "denied",
+                "parsing_status": None,
+            },
+        }
+    }
+    raw = raw_file.read_text(encoding="utf-8")
+    assert (entry + truncated).decode() in raw
+    assert f"stderr:\n{timeout_warning.decode()}" in raw
+    assert f"stderr:\n{denial.decode()}" in raw
+    assert "Output written to:" in capsys.readouterr().out
 
 
 def test_missing_ip_preserves_dns_and_reports_partial_success(

@@ -493,7 +493,8 @@ LOGS_VERBOSE_STRUCTURED = [
 ]
 
 LOGS_VERBOSE_SUDO_STRUCTURED = [
-    *LOGS_NORMAL_STRUCTURED,
+    *[["sudo", *command] for command in LOGS_NORMAL_STRUCTURED],
+    # Privileged recent boot logs and warnings,
     [
         "sudo", "journalctl", "--no-pager", "--all", "--output=json",
         "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"

@@ -5,6 +5,7 @@ import re
 from typing import Any, Callable
 
 import linux_security_triage.helper.parser_helper as key_helper
+from linux_security_triage.datastructures.bytes import DECODING_ERROR
 from linux_security_triage.datastructures.dictionaries import (
     get_parsing_methods,
 )
@@ -54,20 +55,53 @@ class TriageParser:
             return False
         return True
 
-    def decode_utf8(self, data: bytes) -> str | None:
+    def decode_utf8(
+        self, data: bytes, *, strip_bom: bool = True
+    ) -> str | None:
         try:
-            string = data.decode("utf-8-sig")
+            string = data.decode("utf-8-sig" if strip_bom else "utf-8")
         except UnicodeDecodeError as e:
             self.logger.debug(f"Invalid UTF-8: {e}, skipped input")
             return None
         return string
 
-    def parse_lines(self, data: bytes) -> ParsingResult:
-        text = self.decode_utf8(data)
-        if text is None:
-            return ParsingResult(data=None, status=ParsingStatus.INVALID)
+    def decode_utf8_lines(self, data: bytes) -> str:
+        lines = []
+        for index, line in enumerate(data.splitlines()):
+            decoded_line = self.decode_utf8(line, strip_bom=index == 0)
+            if decoded_line is None:
+                lines.append(DECODING_ERROR)
+                continue
+            lines.append(decoded_line)
+        return "\n".join(lines)
+
+    def evaluate_decoding_error(self, text: str) -> ParsingResult:
         lines = [line.strip() for line in text.splitlines() if line.strip()]
-        return ParsingResult(data=lines, status=ParsingStatus.SUCCESS)
+        return (
+            ParsingResult(data=None, status=ParsingStatus.INVALID)
+            if lines and all(line == DECODING_ERROR for line in lines)
+            else ParsingResult(data=lines, status=ParsingStatus.PARTIAL)
+            if any(line == DECODING_ERROR for line in lines)
+            else ParsingResult(data=lines, status=ParsingStatus.SUCCESS)
+        )
+
+    def parse_lines(self, data: bytes) -> ParsingResult:
+        text = self.decode_utf8_lines(data)
+        return self.evaluate_decoding_error(text)
+
+    def get_single_line(self, lines: list[str], context: str) -> str | None:
+        readable = [line for line in lines if line != DECODING_ERROR]
+        if not self.verify_length(readable, 1, context):
+            return None
+        return readable[0]
+
+    def parse_text_lines(self, data: bytes) -> ParsingResult:
+        lines = self.parse_lines(data)
+        if lines.status != ParsingStatus.PARTIAL:
+            return lines
+        return self.get_parsing_result(
+            [line for line in lines.data if line != DECODING_ERROR], True
+        )
 
     def parse_json(
         self, json_input: bytes, context: str = "JSON"
@@ -92,6 +126,13 @@ class TriageParser:
         )
         return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
+    def parse_boot_history(self, data: bytes) -> ParsingResult:
+        if not data:
+            return ParsingResult(
+                data=[], status=ParsingStatus.SUCCESS
+            )
+        return self.parse_json(data, context="Boot history")
+
     def get_parsing_result(
         self, data: list | dict, malformed: bool
     ) -> ParsingResult:
@@ -115,6 +156,7 @@ class TriageParser:
         parsed = []
         malformed = records.status == ParsingStatus.PARTIAL
         for index, record in enumerate(records.data, start=1):
+            if record == DECODING_ERROR: continue  # fmt: skip
             try:
                 parsed.append(convert(record))
             except (ValueError, TypeError, IndexError) as e:
@@ -551,6 +593,7 @@ class TriageParser:
         malformed = lines.status == ParsingStatus.PARTIAL
         values: dict[str, list[str]] = {}
         for line in lines.data:
+            if line == DECODING_ERROR: continue  # fmt: skip
             key, _, value = line.partition(" ")
             if not value:
                 malformed = True
@@ -575,10 +618,10 @@ class TriageParser:
         lines = self.parse_lines(data)
         if lines.data is None:
             return lines
-        if not self.verify_length(lines.data, 1, "getenforce lines"):
+        mode = self.get_single_line(lines.data, "getenforce lines")
+        if mode is None:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
-        mode = lines.data[0]
         if mode not in ("Enforcing", "Permissive", "Disabled"):
             self.logger.debug(
                 f"getenforce: expected SELinux mode, got {mode!r}, returned INVALID"
@@ -608,6 +651,7 @@ class TriageParser:
         settings: dict[str, str] = {}
         rules: list[dict[str, str]] = []
         for line in lines.data:
+            if line == DECODING_ERROR: continue  # fmt: skip
             if re.fullmatch(r"[- ]+", line) or re.match(r"To\s{2,}Action\s{2,}From", line): continue  # fmt: skip
             fields = re.split(r"\s{2,}", line, maxsplit=2)
             if len(fields) == 3:
@@ -639,19 +683,22 @@ class TriageParser:
             return settings
         result: dict[str, int | list[str]] = {}
         malformed = settings.status == ParsingStatus.PARTIAL
-        if "Number of jail" in settings.data:
-            if settings.data["Number of jail"].isdecimal():
-                result["jail_count"] = int(settings.data["Number of jail"])
-            else:
-                malformed = True
-                self.logger.debug(
-                    "fail2ban-client: invalid jail count, continued"
-                )
-        if "Jail list" in settings.data:
+        count = settings.data.get("Number of jail")
+        if count is not None and count.isdecimal():
+            result["jail_count"] = int(count)
+        else:
+            malformed = True
+            self.logger.debug(
+                f"fail2ban-client: expected a numeric jail count, got {count!r}"
+            )
+
+        jails = settings.data.get("Jail list")
+        if jails is None:
+            malformed = True
+            self.logger.debug("fail2ban-client: missing Jail list")
+        else:
             result["jails"] = [
-                name.strip()
-                for name in settings.data["Jail list"].split(",")
-                if name.strip()
+                name.strip() for name in jails.split(",") if name.strip()
             ]
         return self.get_parsing_result(result, malformed)
 
@@ -659,12 +706,13 @@ class TriageParser:
         lines = self.parse_lines(data)
         if lines.data is None:
             return lines
-        if not self.verify_length(lines.data, 1, "id lines"):
+        line = self.get_single_line(lines.data, "id lines")
+        if line is None:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
         result = {}
         for key, value in re.findall(
-            r"(\w+)=((?:[0-9]+(?:\([^)]*\))?,?)+)", lines.data[0]
+            r"(\w+)=((?:[0-9]+(?:\([^)]*\))?,?)+)", line
         ):
             entries = []
             for number, name in re.findall(r"([0-9]+)(?:\(([^)]*)\))?", value):
@@ -899,7 +947,11 @@ class TriageParser:
         malformed = lines.status == ParsingStatus.PARTIAL
         parsed: dict[str, dict[str, int | dict[str, int]]] = {}
         columns = []
+        missing_transport_header = False
         for line in lines.data:
+            if line == DECODING_ERROR:
+                missing_transport_header = not columns
+                continue
             if line.startswith("Transport"):
                 columns = line.lower().split()[1:]
                 transports: dict[str, int | dict[str, int]] = {}
@@ -919,15 +971,20 @@ class TriageParser:
                         }
                     )
                 parsed[name.lower()] = result
-            elif columns:
+            elif columns or (
+                missing_transport_header
+                and re.match(r"^(?:RAW|UDP|TCP|INET|FRAG)\s+", line)
+            ):
                 name, *values = line.split()
-                if len(values) == len(columns) and all(
+                # ss -s uses this fixed order for its standard transport rows.
+                row_columns = columns or ["total", "ip", "ipv6"]
+                if len(values) == len(row_columns) and all(
                     value.isdecimal() or value == "-" for value in values
                 ):
-                    transports = parsed["transports"]
+                    transports = parsed.setdefault("transports", {})
                     transports[name] = {
                         key: int(value)
-                        for key, value in zip(columns, values)
+                        for key, value in zip(row_columns, values, strict=True)
                         if value != "-"
                     }
                 else:
@@ -995,19 +1052,29 @@ class TriageParser:
         pinned_packages: list[str] = []
         source: dict[str, int | str] | None = None
         pinned = False
+        source_context_lost = False
         for line in lines.data:
-            if line == "Package files:": continue  # fmt: skip
-            if line == "Pinned packages:":
-                pinned = True
+            if line == DECODING_ERROR:
+                source = None
+                source_context_lost = True
                 continue
-            if pinned:
+            if line in ("Package files:", "Pinned packages:"):
+                pinned = pinned or line == "Pinned packages:"
+                continue
+            if pinned or (
+                source_context_lost
+                and re.fullmatch(r"\S+ -> \S+ with priority -?\d+", line)
+            ):
+                pinned = True
                 pinned_packages.append(line)
             elif match := re.fullmatch(r"(-?\d+)\s+(.*)", line):
                 source = dict(priority=int(match[1]), source=match[2])
                 sources.append(source)
-            elif source is not None and (
-                line.startswith("release ") or line.startswith("origin ")
+                source_context_lost = False
+            elif line.startswith(("release ", "origin ")) and (
+                source is not None or source_context_lost
             ):
+                if source is None: continue  # fmt: skip
                 key, _, value = line.partition(" ")
                 source[key] = value
             else:
@@ -1083,19 +1150,18 @@ class TriageParser:
         lines = self.parse_lines(data)
         if lines.data is None:
             return lines
-        if not self.verify_length(
-            lines.data, 1, "journalctl disk usage lines"
-        ):
+        line = self.get_single_line(lines.data, "journalctl disk usage lines")
+        if line is None:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
 
         match = re.fullmatch(
             r".+? ([0-9]+(?:\.[0-9]+)?)([BKMGTPE]?) (?:in the file system|on disk)\.?",
-            lines.data[0],
+            line,
         )
         result = (
             {"amount": float(match[1]), "unit": match[2] or "B"}
             if match
-            else {"description": lines.data[0]}
+            else {"description": line}
         )
         return ParsingResult(data=result, status=lines.status)
 

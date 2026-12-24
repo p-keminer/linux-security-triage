@@ -1,3 +1,6 @@
+# Strict UTF-8 decoding cannot produce a surrogate code point.
+DECODING_ERROR = "\udcff"
+
 UNAVAILABLE = [
     b"no such file or directory",
     b"command not found",
@@ -10,6 +13,7 @@ UNAVAILABLE = [
 DENIED = [
     b"permission denied",
     b"operation not permitted",
+    b"password is required",
 ]
 
 CRON_SUCCESS = b"no crontab for "

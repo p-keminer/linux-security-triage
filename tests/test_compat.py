@@ -1,3 +1,4 @@
+import errno
 import logging
 import os
 import shlex
@@ -325,17 +326,23 @@ def test_raw_profiles_cover_expected_commands(
     actual = [tuple(result.command) for result in collection.results]
     assert set(actual) == {tuple(shlex.split(command)) for command in expected}
     assert len(actual) == len(expected)
+    executed = [
+        ["sudo", "-n", *command[1:]] if command[0] == "sudo" else list(command)
+        for command in actual
+    ]
     assert [call.args[0] for call in run_command.call_args_list] == [
         ["locale", "-a"],
-        *[list(command) for command in actual],
+        *executed,
     ]
 
 
 def test_sudo_command_keeps_its_arguments_and_is_only_run_once(run_command):
     command = ["sudo", "journalctl", "--disk-usage"]
+    original = command.copy()
+    executed = ["sudo", "-n", "journalctl", "--disk-usage"]
     run_command.side_effect = [
         completed(["locale", "-a"], b"C.utf8\n"),
-        completed(command, b"ok\n"),
+        completed(executed, b"ok\n"),
     ]
     collector = configured_collector(verbose=True, sudo=True)
 
@@ -344,11 +351,57 @@ def test_sudo_command_keeps_its_arguments_and_is_only_run_once(run_command):
     )
 
     assert len(result.results) == 2
-    assert result.results[0] == result.results[1]
+    assert result.results[0] is result.results[1]
+    assert command == original
+    assert result.results[0].command == original
+    assert set(collector.executed_commands) == {tuple(original)}
+    assert collector.executed_commands[tuple(original)] is result.results[0]
     assert run_command.call_count == 2
-    assert run_command.call_args.args[0] == command
+    assert run_command.call_args.args[0] == executed
     assert run_command.call_args.kwargs["env"]["LC_ALL"] == "C.UTF-8"
     assert run_command.call_args.kwargs["timeout"] == 15
+
+
+def test_sudo_structured_journal_keeps_json_arguments(run_command):
+    modes = COMMANDS["structured"][Categories.LOGS]
+    boot, warnings = modes["normal"]
+    original = [command.copy() for command in modes["verbose_sudo"]]
+    run_command.side_effect = lambda command, **options: completed(command)
+    collector = configured_collector(verbose=True, sudo=True)
+
+    result = collector.collect(Categories.LOGS, "structured")
+
+    assert modes["verbose_sudo"] == original
+    assert [entry.command for entry in result.results] == original
+    assert boot[-3:] == ["-b", "-n", "100"]
+    assert warnings[-5:] == ["-b", "-p", "warning", "-n", "100"]
+    calls = [call.args[0] for call in run_command.call_args_list]
+    for query in (boot, warnings):
+        assert query[0] == "journalctl"
+        assert "--output=json" in query
+        assert any(option.startswith("--output-fields=") for option in query)
+        assert calls.count(["sudo", "-n", *query]) == 1
+        assert query not in calls
+
+
+def test_sudo_without_cached_authorization_is_denied(run_command):
+    command = ["sudo", "journalctl", "--disk-usage"]
+    executed = ["sudo", "-n", "journalctl", "--disk-usage"]
+    stderr = b"sudo: a password is required\n"
+    run_command.side_effect = [
+        completed(["locale", "-a"], b"C\n"),
+        completed(executed, stderr=stderr, returncode=1),
+    ]
+
+    result = configured_collector(verbose=True, sudo=True).execute_command(
+        command
+    )
+
+    assert run_command.call_args.args[0] == executed
+    assert result.command == command
+    assert result.status == CommandStatus.DENIED
+    assert result.returncode == 1
+    assert result.stderr == stderr
 
 
 @pytest.mark.parametrize(
@@ -356,8 +409,9 @@ def test_sudo_command_keeps_its_arguments_and_is_only_run_once(run_command):
     [
         (FileNotFoundError("getfacl not found"), CommandStatus.UNAVAILABLE),
         (PermissionError("Permission denied"), CommandStatus.DENIED),
+        (OSError(errno.EIO, "Input/output error"), CommandStatus.FAILED),
     ],
-    ids=["missing", "permission-denied"],
+    ids=["missing", "permission-denied", "io-error"],
 )
 def test_collector_classifies_execution_errors(
     run_command, exception, expected_status

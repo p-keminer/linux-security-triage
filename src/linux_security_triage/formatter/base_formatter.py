@@ -49,7 +49,7 @@ class Formatter(ABC):
             print(
                 f"{self.format.upper()}-{typ.value}-Report at {self.result.timestamp}\n"
             )
-            print(data)
+            print(data, end="\n\n")
             sys.stdout.flush()
         except (OSError, UnicodeError) as e:
             self.logger.debug(

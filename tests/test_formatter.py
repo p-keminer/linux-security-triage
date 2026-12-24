@@ -4,6 +4,7 @@ import os
 import stat
 from contextlib import contextmanager, redirect_stdout
 from io import TextIOWrapper
+from pathlib import Path
 
 import pytest
 
@@ -197,10 +198,15 @@ def test_export_continues_when_one_format_fails(
     assert "ID=ubuntu" in files[0].read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize(
+    "outputs",
+    [[], [OutputType.JSON]],
+    ids=["export-only", "display-and-export"],
+)
 def test_export_files_survive_a_closed_stdout_pipe(
-    formatter, reports, tmp_path, caplog
+    formatter, reports, tmp_path, caplog, outputs
 ):
-    formatter.init(*reports, [], [OutputType.JSON], report_path=tmp_path)
+    formatter.init(*reports, outputs, [OutputType.JSON], report_path=tmp_path)
     reader, writer = os.pipe()
     os.close(reader)
 
@@ -218,6 +224,9 @@ def test_export_files_survive_a_closed_stdout_pipe(
     assert status == ProcessingStatus.PARTIAL
     assert len(list((tmp_path / "json").glob("*.json"))) == 2
     assert "Failed to write export summary" in caplog.text
+    if outputs:
+        assert "Failed to write json-data report to stdout" in caplog.text
+        assert "Failed to write json-issues report to stdout" in caplog.text
 
 
 def test_existing_report_is_not_overwritten(formatter):
@@ -236,8 +245,11 @@ def test_existing_report_is_not_overwritten(formatter):
     ]
 
 
-def test_failed_disk_write_removes_the_incomplete_report(
-    formatter, monkeypatch, tmp_path
+@pytest.mark.parametrize(
+    "cleanup_denied", [False, True], ids=["removed", "permission-denied"]
+)
+def test_failed_disk_write_reports_failure_and_attempts_cleanup(
+    formatter, monkeypatch, tmp_path, caplog, cleanup_denied
 ):
     json_formatter = formatter.formatter_json
     fdopen = os.fdopen
@@ -248,11 +260,28 @@ def test_failed_disk_write_removes_the_incomplete_report(
             yield file
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(base_formatter.os, "fdopen", fail_on_close)
+    def deny_unlink(self, *, missing_ok=False):
+        raise PermissionError(errno.EACCES, "unlink denied", self)
 
-    assert (
-        json_formatter.create_file('{"report":"example"}', ReportType.DATA)
-        is None
-    )
-    assert list((tmp_path / "json").iterdir()) == []
+    with (
+        monkeypatch.context() as patch,
+        caplog.at_level("DEBUG", logger=base_formatter.__name__),
+    ):
+        patch.setattr(base_formatter.os, "fdopen", fail_on_close)
+        if cleanup_denied:
+            patch.setattr(Path, "unlink", deny_unlink)
+
+        assert (
+            json_formatter.create_file('{"report":"example"}', ReportType.DATA)
+            is None
+        )
+
+    files = list((tmp_path / "json").iterdir())
+    if cleanup_denied:
+        (path,) = files
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        assert f"Created {path} but couldn't delete" in caplog.text
+    else:
+        assert files == []
+    assert "No space left on device" in caplog.text
     assert json_formatter.statuses == [FormattingStatus.FAILED]

@@ -242,3 +242,33 @@ def test_logging_removes_a_new_file_after_initialization_failure(
         ConfigStatus.SUCCESS,
         ConfigStatus.UNAVAILABLE,
     ]
+
+
+def test_failed_log_cleanup_is_reported(config, tmp_path, monkeypatch, caplog):
+    logs = tmp_path / "logs"
+    path = logs / f"log_{TIMESTAMP}.log"
+    with (
+        monkeypatch.context() as patch,
+        caplog.at_level(logging.DEBUG, logger=Config.__module__),
+    ):
+        patch.setattr(
+            logging,
+            "FileHandler",
+            Mock(side_effect=OSError(errno.EIO, "logging open failed")),
+        )
+        patch.setattr(
+            Path,
+            "unlink",
+            Mock(side_effect=PermissionError(errno.EACCES, "unlink denied")),
+        )
+        config.config_logs(logs)
+
+    assert config.result.statuses == [
+        ConfigStatus.SUCCESS,
+        ConfigStatus.UNAVAILABLE,
+        ConfigStatus.FAILED,
+    ]
+    assert path.read_bytes() == b""
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert "unlink denied" in caplog.text
+    assert f"Created {path} but couldn't delete" in caplog.text

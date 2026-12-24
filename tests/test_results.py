@@ -1,4 +1,5 @@
 import copy
+import json
 import logging
 
 import pytest
@@ -271,12 +272,6 @@ def test_nul_records_keep_complete_entries_after_truncated_output(
     [
         ("parse_os_release", b'ID="test"', b"bad", {}),
         ("parse_kernel_settings", b"kernel.example=2", b"bad", {}),
-        (
-            "parse_fail2ban_status",
-            b"Jail list: test",
-            b"Number of jail: abc",
-            {},
-        ),
         ("parse_dns", b"nameserver 192.0.2.1", b"nameserver", {}),
         ("parse_sshd_config", b"port 22", b"malformed", {}),
         (
@@ -302,7 +297,6 @@ def test_nul_records_keep_complete_entries_after_truncated_output(
     ids=[
         "os-release",
         "sysctl",
-        "fail2ban",
         "resolv-conf",
         "sshd",
         "ufw",
@@ -324,6 +318,51 @@ def test_parsers_distinguish_empty_partial_and_invalid_output(
 
 
 @pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        pytest.param(b"", ParsingResult(None, INVALID), id="empty"),
+        pytest.param(
+            b"Status\n|- Number of jail",
+            ParsingResult(None, INVALID),
+            id="truncated-without-values",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail:\t0\n",
+            ParsingResult({"jail_count": 0}, PARTIAL),
+            id="missing-list-keeps-zero-count",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail\n\x60- Jail list:\tsshd, app\n",
+            ParsingResult({"jails": ["sshd", "app"]}, PARTIAL),
+            id="missing-count-keeps-list",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail:\tabc\n",
+            ParsingResult(None, INVALID),
+            id="invalid-count-without-list",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail:\tabc\n\x60- Jail list:\tsshd\n",
+            ParsingResult({"jails": ["sshd"]}, PARTIAL),
+            id="invalid-count-keeps-list",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail:\t0\n\x60- Jail list:\t\n",
+            ParsingResult({"jail_count": 0, "jails": []}, SUCCESS),
+            id="explicitly-empty-list",
+        ),
+        pytest.param(
+            b"Status\n|- Number of jail:\t2\n\x60- Jail list:\tsshd, app\n",
+            ParsingResult({"jail_count": 2, "jails": ["sshd", "app"]}, SUCCESS),
+            id="complete-status",
+        ),
+    ],
+)
+def test_fail2ban_requires_both_status_fields(parser, stdout, expected):
+    assert parser.parse_fail2ban_status(stdout) == expected
+
+
+@pytest.mark.parametrize(
     "method_name",
     [
         "parse_lines",
@@ -335,6 +374,8 @@ def test_parsers_distinguish_empty_partial_and_invalid_output(
         "parse_sshd_config",
         "parse_kernel",
         "parse_file_acls",
+        "parse_ufw_status",
+        "parse_systemd_overrides",
     ],
 )
 def test_non_utf8_command_output_has_a_single_diagnostic(
@@ -346,6 +387,65 @@ def test_non_utf8_command_output_has_a_single_diagnostic(
         )
 
     assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+
+
+@pytest.mark.parametrize(
+    "method_name, stdout",
+    [
+        pytest.param(
+            "parse_dns", b"search b\xc3", id="resolver-search-domain"
+        ),
+        pytest.param(
+            "parse_fail2ban_status",
+            b"Status\n\x60- Jail list:\tapp-\xc3",
+            id="fail2ban-jail-list",
+        ),
+        pytest.param(
+            "parse_package_policy",
+            b"Package files:\n   500 file:/srv/d\xc3",
+            id="local-apt-source",
+        ),
+    ],
+)
+def test_truncated_utf8_source_does_not_invent_values(
+    parser, method_name, stdout
+):
+    assert getattr(parser, method_name)(stdout) == ParsingResult(None, INVALID)
+
+
+def test_dns_retains_nameservers_around_a_malformed_resolver_line(parser):
+    assert parser.parse_dns(
+        b"nameserver 192.0.2.1\n"
+        b"nameserver 192.0.2.2 192.0.2.3\n"
+        b"nameserver 2001:db8::53\n"
+        b"search example.test\n"
+    ) == ParsingResult(
+        {
+            "nameservers": ["192.0.2.1", "2001:db8::53"],
+            "search": ["example.test"],
+        },
+        PARTIAL,
+    )
+
+
+@pytest.mark.parametrize(
+    "stdout, expected",
+    [
+        (b"Enforcing\n", ParsingResult({"mode": "enforcing"}, SUCCESS)),
+        (b"Permissive\n", ParsingResult({"mode": "permissive"}, SUCCESS)),
+        (b"Disabled\n", ParsingResult({"mode": "disabled"}, SUCCESS)),
+        (b"", ParsingResult(None, INVALID)),
+        (b"Enforc", ParsingResult(None, INVALID)),
+    ],
+    ids=["enforcing", "permissive", "disabled", "empty", "truncated"],
+)
+def test_selinux_mode_preserves_explicit_state(parser, stdout, expected):
+    assert parser.parse_selinux_mode(stdout) == expected
+
+
+@pytest.mark.parametrize("stdout", [b"", b"uid="], ids=["empty", "truncated"])
+def test_identity_without_numeric_fields_is_invalid(parser, stdout):
+    assert parser.parse_identity(stdout) == ParsingResult(None, INVALID)
 
 
 def test_report_preserves_command_and_parsing_status_separately():
@@ -412,6 +512,94 @@ def test_report_preserves_command_and_parsing_status_separately():
         report.issues["status"]["kernel"]["command_status"]
         == CommandStatus.TIMEOUT
     )
+
+
+@pytest.fixture(
+    params=["verbose", "verbose_sudo"], ids=["unprivileged", "sudo"]
+)
+def boot_history_report(request):
+    mode = request.param
+    (argv,) = (
+        command
+        for command in COMMANDS["structured"][Categories.LOGS][mode]
+        if "--list-boots" in command
+    )
+    assert (argv[0] == "sudo") == (mode == "verbose_sudo")
+    command = CommandResult(argv, 15, CommandStatus.SUCCESS, returncode=0)
+    collection = CollectionResult(Categories.LOGS, mode, [command])
+    metadata = SystemMetaData("example", "test-host", "/tmp")  # noqa: S108
+    report = ReportResult(metadata, "", structured=[collection])
+    return TriageParser(report), command
+
+
+def test_only_boot_history_accepts_empty_json_stdout(parser):
+    assert parser.parse_boot_history(b"") == ParsingResult([], SUCCESS)
+    assert parser.parse_json(b"") == ParsingResult(None, INVALID)
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        pytest.param(b"", id="empty-stdout"),
+        pytest.param(b"[]", id="empty-json-array"),
+        pytest.param(
+            b'[{"index":-1,"boot_id":"946c211e29314eaab743fde722185cd3",'
+            b'"first_entry":1704067200000000,"last_entry":1704070800000000},'
+            b'{"index":0,"boot_id":"c5285632e39944dfb20dfeeb5b89736e",'
+            b'"first_entry":1704070860000000,"last_entry":1704074400000000}]',
+            id="boot-entries",
+        ),
+    ],
+)
+def test_report_preserves_successful_boot_history(boot_history_report, stdout):
+    parser, command = boot_history_report
+    command.stdout = stdout
+
+    parsed = parser.parse()
+
+    assert parsed.statuses == [SUCCESS]
+    assert parsed.data == {
+        Categories.LOGS: {"boot_history": json.loads(stdout or b"[]")}
+    }
+    assert not parsed.issues
+
+
+def test_report_rejects_malformed_boot_history(boot_history_report):
+    parser, command = boot_history_report
+    command.stdout = b'[{"index":0,"boot_id":'
+
+    parsed = parser.parse()
+
+    assert parsed.statuses == [INVALID]
+    assert not parsed.data
+    assert parsed.issues == {
+        Categories.LOGS: {
+            "boot_history": {
+                "command_status": CommandStatus.SUCCESS,
+                "parsing_status": INVALID,
+            }
+        }
+    }
+
+
+def test_report_keeps_failed_boot_history_without_parsing(boot_history_report):
+    parser, command = boot_history_report
+    command.status = CommandStatus.DENIED
+    command.returncode = 1
+    command.stderr = b"Failed to open journal files: Permission denied\n"
+
+    parsed = parser.parse()
+
+    assert not parsed.statuses
+    assert not parsed.data
+    assert parsed.issues == {
+        Categories.LOGS: {
+            "boot_history": {
+                "command_status": CommandStatus.DENIED,
+                "parsing_status": None,
+            }
+        }
+    }
 
 
 def test_combined_report_keeps_categories_separate():

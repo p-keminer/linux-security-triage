@@ -172,10 +172,15 @@ class Collector:
         return CommandStatus.FAILED
 
     def execute_command(self, command: list[str]) -> CommandResult:
+        execution_command = (
+            ["sudo", "-n", *command[1:]]
+            if command[0] == "sudo"
+            else command
+        )
         timeout = self.get_timeout(command)
         try:
             result = subprocess.run(
-                command,
+                execution_command,
                 capture_output=True,
                 check=False,
                 timeout=timeout,
