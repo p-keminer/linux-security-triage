@@ -142,9 +142,7 @@ class Config:
             try:
                 dir_path = Path(datatype).expanduser()
             except RuntimeError as e:
-                self.logger.debug(
-                    f"Error: {e}\nInvalid User name, continued"
-                )
+                self.logger.debug(f"Error: {e}\nInvalid User name, continued")
                 self.result.statuses.append(ConfigStatus.INVALID)
                 continue
 

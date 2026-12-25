@@ -353,7 +353,9 @@ def test_parsers_distinguish_empty_partial_and_invalid_output(
         ),
         pytest.param(
             b"Status\n|- Number of jail:\t2\n\x60- Jail list:\tsshd, app\n",
-            ParsingResult({"jail_count": 2, "jails": ["sshd", "app"]}, SUCCESS),
+            ParsingResult(
+                {"jail_count": 2, "jails": ["sshd", "app"]}, SUCCESS
+            ),
             id="complete-status",
         ),
     ],

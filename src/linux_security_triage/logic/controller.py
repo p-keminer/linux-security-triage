@@ -170,7 +170,7 @@ class Controller:
             self.args.export,
             self.args.output,
             self.args.verbose,
-            self.args.sudo
+            self.args.sudo,
         ]
 
         if self.args.config and any(other_flags_excluded_config):

@@ -173,9 +173,7 @@ class Collector:
 
     def execute_command(self, command: list[str]) -> CommandResult:
         execution_command = (
-            ["sudo", "-n", *command[1:]]
-            if command[0] == "sudo"
-            else command
+            ["sudo", "-n", *command[1:]] if command[0] == "sudo" else command
         )
         timeout = self.get_timeout(command)
         try:

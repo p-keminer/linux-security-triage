@@ -128,9 +128,7 @@ class TriageParser:
 
     def parse_boot_history(self, data: bytes) -> ParsingResult:
         if not data:
-            return ParsingResult(
-                data=[], status=ParsingStatus.SUCCESS
-            )
+            return ParsingResult(data=[], status=ParsingStatus.SUCCESS)
         return self.parse_json(data, context="Boot history")
 
     def get_parsing_result(
