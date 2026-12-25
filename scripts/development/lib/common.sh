@@ -17,6 +17,20 @@ check_project_root() {
     [ -d "${TRIAGE_ROOT:-}" ]
 }
 
+check_setup_requirements() {
+    if ! check_uv_available; then
+      print_error "uv not available" "MISSING REQUIREMENTS"
+      return 1
+    fi
+
+    if ! PROJECT_ROOT=$(get_project_root) || ! cd "$PROJECT_ROOT"; then
+      print_error "could not change diretory to $PROJECT_ROOT" "FAILED"
+      return 2
+    fi
+    return 0
+}
+
+
 check_python_version() {
     if check_argument_count "$@"; then
         case "${1:-}" in
@@ -49,8 +63,13 @@ create_venv() {
   return 1
   fi
 
+  if ! check_venv_exists "$1"; then
+    if ! uv venv --python "$2" --prompt "${1##*/}" "$1"; then
+      return 2
+    fi
+  fi
   if ! UV_PROJECT_ENVIRONMENT="$1" uv sync --locked --python "$2"; then
-    return 2
+    return 3
   fi
 
   return 0
@@ -73,7 +92,6 @@ setup_venv() {
   fi
 
 
-
   VERSION=$(create_python_version "$MODE")
   if ! create_venv "$EXPECTED_VENV" "$VERSION"; then
     print_error "uv sync $VERSION" "FAILED"
@@ -81,12 +99,14 @@ setup_venv() {
   fi
 
   print_success "$EXPECTED_VENV synced $VERSION" "SUCCESS"
+  if ! "$EXPECTED_VENV/bin/pre-commit" install --install-hooks; then
+     print_error "Git hook installation" "FAILED"
+     return 6
+  fi
+  print_success "Git hook installation" "SUCCESS"
   return 0
 
 }
-
-
-
 
 
 get_venv_path() {
