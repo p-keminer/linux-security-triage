@@ -1,0 +1,58 @@
+default_install_hook_types:
+  - pre-commit
+  - pre-push
+  - pre-merge-commit
+  - commit-msg
+#  - post-checkout
+#  - post-merge
+#  - post-rewrite
+
+default_stages:
+  - pre-commit
+
+minimum_pre_commit_version: '4.6.2'
+
+# STANDARD VALUES
+
+default_language_version: {}
+files: ''
+exclude: '^$'
+fail_fast: false
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-toml
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+        stages: [pre-commit, pre-merge-commit]
+
+  - repo: https://github.com/betterleaks/betterleaks.git
+    rev: v2.0.3
+    hooks:
+      - id: betterleaks
+        always_run: true
+        stages: [pre-commit, pre-merge-commit]
+        args:
+          - --validate=false
+          - --analyze=false
+
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.21.1
+    hooks:
+      - id: commitizen
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: validate
+        name: Validate development environment
+        entry: bash -c 'source scripts/development/activate.sh && bash scripts/development/validate.sh'
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [pre-push]

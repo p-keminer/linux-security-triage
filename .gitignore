@@ -23,6 +23,7 @@ dist/
 reports/**/*.json
 reports/**/*.txt
 *.log
+tmp/
 
 # environment / secrets
 .env

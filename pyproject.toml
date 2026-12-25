@@ -36,11 +36,9 @@ GitLab = "https://gitlab.thga.de/philip.keminer/linux-security-triage"
 
 
 [project.scripts]
-
 triage = "linux_security_triage.triage:main"
 linux-security-triage = "linux_security_triage.triage:main"
 
-[project.optional-dependencies]
 
 [dependency-groups]
 test = [
@@ -68,7 +66,10 @@ dev = [
 requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
+[tool.uv]
+required-version = "==0.14.0"
+environments = ["sys_platform == 'linux'"]
+python-downloads = "manual"
 
 
 [tool.setuptools.packages.find]
@@ -102,7 +103,6 @@ data_file = "coverage/.coverage"
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-skip_empty = true
 precision = 2
 fail_under = 90.00
 
@@ -141,5 +141,7 @@ line-ending = "lf"
 skip-magic-trailing-comma = false
 docstring-code-format = true
 docstring-code-line-length = "dynamic"
-
 exclude = ["src/linux_security_triage/datastructures/commands.py"]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
