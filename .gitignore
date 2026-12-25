@@ -24,6 +24,7 @@ reports/**/*.json
 reports/**/*.txt
 *.log
 tmp/
+*.zip
 
 # environment / secrets
 .env

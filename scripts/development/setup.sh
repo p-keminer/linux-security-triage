@@ -19,9 +19,9 @@ if [ "$#" -eq 0 ]; then
 elif [ "$#" -eq 1 ]; then
 
   if setup_venv "$1"; then
-     exit 0
+    exit 0
   else
-     exit 4
+    exit 4
   fi
 
 fi

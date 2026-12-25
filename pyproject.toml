@@ -48,6 +48,7 @@ test = [
 
 lint = [
     "ruff==0.17.8",
+    "shfmt-py== 4.3.0"
 ]
 
 package = [

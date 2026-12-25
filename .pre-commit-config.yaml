@@ -20,6 +20,9 @@ exclude: '^$'
 fail_fast: false
 
 repos:
+
+# pre-hooks
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -56,6 +59,8 @@ repos:
         always_run: true
         verbose: true
         stages: [pre-push]
+
+# post-hooks
 
   - repo: local
     hooks:
