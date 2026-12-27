@@ -13,8 +13,8 @@ setup *args:
     "{{scripts_dir}}/setup.sh" "$@"
 
 # Synchronize development environments
-sync *args:
-    "{{scripts_dir}}/sync.sh" "$@"
+sync:
+    "{{scripts_dir}}/sync.sh" "
 
 # Validate source code and run tests
 validate *args:

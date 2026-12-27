@@ -2,8 +2,8 @@
 
 <div align="center">
 
-[![Deutsch](https://img.shields.io/badge/🇩🇪_Deutsch-24292f?style=for-the-badge)](#deutsch)
-[![English](https://img.shields.io/badge/🇬🇧_English-24292f?style=for-the-badge)](#english)
+[![Deutsch](https://img.shields.io/badge/🇩🇪_Deutsch-24292f?style=for-the-badge)](#linux-security-triage)
+[![English](https://img.shields.io/badge/🇬🇧_English-24292f?style=for-the-badge)](#linux-security-triage-1)
 
 </div>
 
@@ -33,6 +33,7 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 [![Klonen](https://img.shields.io/badge/Klonen-24292f?style=for-the-badge)](#repository-klonen)
 [![Konfiguration](https://img.shields.io/badge/Konfiguration-24292f?style=for-the-badge)](#konfiguration)
 [![Nutzung](https://img.shields.io/badge/Nutzung-24292f?style=for-the-badge)](#nutzung)
+[![Entwicklung](https://img.shields.io/badge/Entwicklung-24292f?style=for-the-badge)](scripts/README.md)
 [![Dokumentation](https://img.shields.io/badge/Dokumentation-24292f?style=for-the-badge)](docs/README.md)
 [![Struktur](https://img.shields.io/badge/Struktur-24292f?style=for-the-badge)](docs/architecture/structure.md)
 [![Datenfluss](https://img.shields.io/badge/Datenfluss-24292f?style=for-the-badge)](docs/architecture/data-flow.md)
@@ -41,8 +42,8 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 ---
 
 
-**Stand: 23.12.2026** - In Bearbeitung
-> **Nächster Schritt: Kompatibilitätstest und weitere Entwicklungsinfrastuktur einrichten**
+**Stand: 27.12.2026** - In Bearbeitung
+> **Nächster Schritt: Linux-Testumgebungen und CI/CD einrichten**
  </div>
 
 ---
@@ -70,8 +71,10 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 | Voraussetzung | Verwendung |
 | --- | --- |
 | Git | Repository klonen |
-| `venv` und `pip` | Lokale Umgebung und Paketinstallation |
-| `pytest` | Tests ausführen |
+| Bash, uv und uvx | Entwicklungsumgebungen und Werkzeuge verwalten |
+| Python 3.10, 3.11 und 3.12 | Kompatibilitätsprüfungen |
+
+Weitere Voraussetzungen: [Entwicklungsinfrastruktur](scripts/README.md).
 
 ---
 #### Werkzeuge
@@ -112,10 +115,20 @@ cd linux-security-triage
 
 ### Paket installieren
 
+zur Nutzung ohne Entwicklungswerkzeuge:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
+```
+
+zur Nutzung mit Entwicklungswerkzeugen:
+
+```bash
+source scripts/development/shell-integration.sh
+setup-venvs
+just --list
 ```
 
 ---
@@ -183,14 +196,6 @@ sudo chown -R "$(id -un):$(id -gn)" .
 >Für die Programmdateien genügen Leserechte. Für Logdateien und Exporte braucht der Benutzer Schreibrechte an den konfigurierten Pfaden oder in deren übergeordneten Verzeichnissen.
 
 ---
-<a name="testumgebung-einrichten"></a>
-
-#### Testumgebung einrichten
-
-```bash
-python -m pip install -e . --group test
-```
----
 <a name="testen"></a>
 
 #### Testen
@@ -201,9 +206,13 @@ python -m pip install -e . --group test
 
 
 ```bash
-python -m pytest tests 
-python -m pytest tests --live
+just tests
+just live-tests
+just all-tests
+just check-all
 ```
+
+Alle Entwicklungsbefehle: [Entwicklungsinfrastruktur](scripts/README.md).
 
 
 ---
@@ -274,7 +283,7 @@ Der vollständige Lizenztext steht in [LICENSE](LICENSE).
 
 [![GitHub](https://img.shields.io/badge/GitHub-24292f?style=for-the-badge)](https://github.com/p-keminer/linux-security-triage)
 [![GitLab](https://img.shields.io/badge/GitLab-24292f?style=for-the-badge)](https://gitlab.thga.de/philip.keminer/linux-security-triage)
-[![⬆_Nach_oben](https://img.shields.io/badge/⬆_Nach_Oben-24292f?style=for-the-badge)](#top)
+[![⬆_Nach_oben](https://img.shields.io/badge/⬆_Nach_Oben-24292f?style=for-the-badge)](#linux-security-triage)
 
 </div>
 
@@ -300,10 +309,11 @@ The project is under development. Audits, summary reports, loading past reports 
 
 
 
-[![Getting started](https://img.shields.io/badge/Getting_started-24292f?style=for-the-badge)](#en-getting-started)
-[![Clone](https://img.shields.io/badge/Clone-24292f?style=for-the-badge)](#en-clone-repository)
-[![Configuration](https://img.shields.io/badge/Configuration-24292f?style=for-the-badge)](#en-configuration)
-[![Usage](https://img.shields.io/badge/Usage-24292f?style=for-the-badge)](#en-usage)
+[![Getting started](https://img.shields.io/badge/Getting_started-24292f?style=for-the-badge)](#getting-started)
+[![Clone](https://img.shields.io/badge/Clone-24292f?style=for-the-badge)](#clone-the-repository)
+[![Configuration](https://img.shields.io/badge/Configuration-24292f?style=for-the-badge)](#configuration)
+[![Usage](https://img.shields.io/badge/Usage-24292f?style=for-the-badge)](#usage)
+[![Development](https://img.shields.io/badge/Development-24292f?style=for-the-badge)](scripts/README.md)
 [![Documentation](https://img.shields.io/badge/Documentation-24292f?style=for-the-badge)](docs/README.md)
 [![Structure](https://img.shields.io/badge/Structure-24292f?style=for-the-badge)](docs/architecture/structure.md)
 [![Data flow](https://img.shields.io/badge/Data_flow-24292f?style=for-the-badge)](docs/architecture/data-flow.md)
@@ -312,8 +322,8 @@ The project is under development. Audits, summary reports, loading past reports 
 ---
 
 
-**As of 21 December 2026** - Work in progress
-> **Next step: test compatibility and set up further development infrastructure**
+**As of 27 December 2026** - Work in progress
+> **Next step: set up Linux test environments and CI/CD**
  </div>
 
 ---
@@ -341,8 +351,10 @@ The project is under development. Audits, summary reports, loading past reports 
 | Requirement | Purpose |
 | --- | --- |
 | Git | Clone the repository |
-| `venv` and `pip` | Local environment and package installation |
-| `pytest` | Run the tests |
+| Bash, uv and uvx | Manage development environments and tools |
+| Python 3.10, 3.11 and 3.12 | Compatibility checks |
+
+Further requirements: [Development infrastructure](scripts/README.md).
 
 ---
 #### Tools
@@ -383,10 +395,20 @@ cd linux-security-triage
 
 ### Install the package
 
+For use without development tools:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
+```
+
+For use with development tools:
+
+```bash
+source scripts/development/shell-integration.sh
+setup-venvs
+just --list
 ```
 
 ---
@@ -455,14 +477,6 @@ sudo chown -R "$(id -un):$(id -gn)" .
 >Read access is enough for the program files. Logs and exports need write access to the configured paths or their parent directories.
 
 ---
-<a id="en-set-up-test-environment"></a>
-
-#### Set up the test environment
-
-```bash
-python -m pip install -e . --group test
-```
----
 <a id="en-testing"></a>
 
 #### Testing
@@ -473,9 +487,13 @@ python -m pip install -e . --group test
 
 
 ```bash
-python -m pytest tests 
-python -m pytest tests --live
+just tests
+just live-tests
+just all-tests
+just check-all
 ```
+
+All development commands: [Development infrastructure](scripts/README.md).
 
 
 ---
@@ -525,6 +543,7 @@ triage --help
 triage --config
 triage --status --output json --export json
 triage --network --listeners --output raw-structured --export json raw-txt
+triage --all --output raw-txt
 ```
 ---
 
@@ -545,6 +564,6 @@ The full license text is in [LICENSE](LICENSE).
 
 [![GitHub](https://img.shields.io/badge/GitHub-24292f?style=for-the-badge)](https://github.com/p-keminer/linux-security-triage)
 [![GitLab](https://img.shields.io/badge/GitLab-24292f?style=for-the-badge)](https://gitlab.thga.de/philip.keminer/linux-security-triage)
-[![Back to top](https://img.shields.io/badge/⬆_Back_to_top-24292f?style=for-the-badge)](#top)
+[![Back to top](https://img.shields.io/badge/⬆_Back_to_top-24292f?style=for-the-badge)](#linux-security-triage)
 
 </div>
