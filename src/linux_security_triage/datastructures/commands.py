@@ -1,3 +1,5 @@
+TRUSTED_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+
 ##################
 # STATUSCOMMANDS #
 ##################

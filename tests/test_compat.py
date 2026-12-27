@@ -3,7 +3,6 @@ import logging
 import os
 import shlex
 import subprocess
-from unittest.mock import Mock
 
 import pytest
 
@@ -21,21 +20,14 @@ from linux_security_triage.datastructures.models import (
     SystemMetaData,
 )
 from linux_security_triage.helper.parser_helper import get_status_key
-from linux_security_triage.logic import collector
 from linux_security_triage.logic.collector import Collector
 from linux_security_triage.parser.parser import TriageParser
-
-
-@pytest.fixture
-def run_command(monkeypatch):
-    run = Mock()
-    monkeypatch.setattr(collector.subprocess, "run", run)
-    return run
-
-
-def completed(command, stdout=b"", stderr=b"", returncode=0):
-    return subprocess.CompletedProcess(command, returncode, stdout, stderr)
-
+from tests.system_commands import (
+    command_key,
+    completed,
+    tool_path,
+    with_locale_response,
+)
 
 # COLLECTOR
 
@@ -56,13 +48,13 @@ def configured_collector(verbose=False, sudo=False):
     ids=["compact-utf8", "utf8", "posix-only"],
 )
 def test_collector_applies_the_available_locale(
-    run_command, locales, expected
+    system_commands, locales, expected
 ):
     command = ["locale", "charmap"]
-    run_command.side_effect = [
-        completed(["locale", "-a"], locales),
+    system_commands.side_effect = [
+        completed([tool_path("locale"), "-a"], locales),
         completed(
-            command,
+            [tool_path("locale"), "charmap"],
             b"UTF-8\n" if expected == "C.UTF-8" else b"ANSI_X3.4-1968\n",
         ),
     ]
@@ -70,8 +62,8 @@ def test_collector_applies_the_available_locale(
     result = configured_collector().execute_command(command)
 
     assert result.status == CommandStatus.SUCCESS
-    probe, execution = run_command.call_args_list
-    assert probe.args[0] == ["locale", "-a"]
+    probe, execution = system_commands.call_args_list
+    assert command_key(probe.args[0]) == ("locale", "-a")
     assert probe.kwargs["env"]["LC_ALL"] == "C"
     assert execution.kwargs["env"]["LC_ALL"] == expected
     assert execution.kwargs["env"]["LANG"] == expected
@@ -80,33 +72,35 @@ def test_collector_applies_the_available_locale(
 @pytest.mark.parametrize(
     "probe",
     [
-        completed(["locale", "-a"], returncode=1),
+        completed([tool_path("locale"), "-a"], returncode=1),
         FileNotFoundError("locale"),
         subprocess.TimeoutExpired(["locale", "-a"], 3),
     ],
     ids=["exit-error", "missing-tool", "timeout"],
 )
-def test_collector_falls_back_to_c_when_locale_probe_fails(run_command, probe):
-    run_command.side_effect = [probe]
+def test_collector_falls_back_to_c_when_locale_probe_fails(
+    system_commands, probe
+):
+    system_commands.side_effect = [probe]
 
     assert configured_collector().env["LC_ALL"] == "C"
 
 
 def test_identical_commands_are_cached_across_profiles(
-    monkeypatch, run_command
+    monkeypatch, system_commands
 ):
     shared = ["cat", "/etc/resolv.conf"]
     monkeypatch.setenv("LC_ALL", "fr_FR.UTF-8")
     monkeypatch.setenv("LANGUAGE", "de:fr")
     monkeypatch.setenv("TRIAGE_TEST_INHERITED", "kept")
 
+    @with_locale_response
     def respond(command, **kwargs):
-        if command == ["locale", "-a"]:
-            return completed(command, b"C.utf8\n")
-        stdout = b"nameserver 192.0.2.1\n" if command == shared else b"[]"
+        key = command_key(command)
+        stdout = b"nameserver 192.0.2.1\n" if key == tuple(shared) else b"[]"
         return completed(command, stdout)
 
-    run_command.side_effect = respond
+    system_commands.side_effect = respond
     collector = configured_collector()
     raw = collector.collect(Categories.NETWORK, "raw")
     structured = collector.collect(Categories.NETWORK, "structured")
@@ -118,8 +112,14 @@ def test_identical_commands_are_cached_across_profiles(
     )
 
     assert raw_dns == structured_dns
-    calls = run_command.call_args_list[1:]
-    assert sum(call.args[0] == shared for call in calls) == 1
+    calls = [
+        call
+        for call in system_commands.call_args_list
+        if command_key(call.args[0])[0] != "locale"
+    ]
+    assert (
+        sum(command_key(call.args[0]) == tuple(shared) for call in calls) == 1
+    )
     for call in calls:
         env = call.kwargs["env"]
         assert env["LC_ALL"] == "C.UTF-8"
@@ -140,9 +140,9 @@ def test_identical_commands_are_cached_across_profiles(
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_collect_all_selects_the_right_commands_in_every_category(
-    run_command, profile, verbose, sudo, mode
+    system_commands, profile, verbose, sudo, mode
 ):
-    run_command.side_effect = lambda command, **options: completed(command)
+    system_commands.side_effect = lambda command, **options: completed(command)
     collections = configured_collector(verbose=verbose, sudo=sudo).collect_all(
         profile
     )
@@ -305,7 +305,7 @@ SUDO_RAW_ADDITIONS = {
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_raw_profiles_cover_expected_commands(
-    run_command, category, verbose, sudo
+    system_commands, category, verbose, sudo
 ):
     expected = EXPECTED_RAW_NORMAL[category]
     if verbose:
@@ -318,7 +318,7 @@ def test_raw_profiles_cover_expected_commands(
     if sudo and category == Categories.LOGS:
         expected = tuple(f"sudo {command}" for command in expected)
 
-    run_command.side_effect = lambda command, **options: completed(command)
+    system_commands.side_effect = lambda command, **options: completed(command)
     collection = configured_collector(verbose=verbose, sudo=sudo).collect(
         category, "raw"
     )
@@ -327,21 +327,29 @@ def test_raw_profiles_cover_expected_commands(
     assert set(actual) == {tuple(shlex.split(command)) for command in expected}
     assert len(actual) == len(expected)
     executed = [
-        ["sudo", "-n", *command[1:]] if command[0] == "sudo" else list(command)
+        ("sudo", "-n", *command[1:]) if command[0] == "sudo" else command
         for command in actual
     ]
-    assert [call.args[0] for call in run_command.call_args_list] == [
-        ["locale", "-a"],
-        *executed,
-    ]
+    assert [
+        key
+        for call in system_commands.call_args_list
+        if (key := command_key(call.args[0]))[0] != "locale"
+    ] == executed
 
 
-def test_sudo_command_keeps_its_arguments_and_is_only_run_once(run_command):
+def test_sudo_command_keeps_its_arguments_and_is_only_run_once(
+    system_commands,
+):
     command = ["sudo", "journalctl", "--disk-usage"]
     original = command.copy()
-    executed = ["sudo", "-n", "journalctl", "--disk-usage"]
-    run_command.side_effect = [
-        completed(["locale", "-a"], b"C.utf8\n"),
+    executed = [
+        tool_path("sudo"),
+        "-n",
+        tool_path("journalctl"),
+        "--disk-usage",
+    ]
+    system_commands.side_effect = [
+        completed([tool_path("locale"), "-a"], b"C.utf8\n"),
         completed(executed, b"ok\n"),
     ]
     collector = configured_collector(verbose=True, sudo=True)
@@ -356,17 +364,17 @@ def test_sudo_command_keeps_its_arguments_and_is_only_run_once(run_command):
     assert result.results[0].command == original
     assert set(collector.executed_commands) == {tuple(original)}
     assert collector.executed_commands[tuple(original)] is result.results[0]
-    assert run_command.call_count == 2
-    assert run_command.call_args.args[0] == executed
-    assert run_command.call_args.kwargs["env"]["LC_ALL"] == "C.UTF-8"
-    assert run_command.call_args.kwargs["timeout"] == 15
+    assert system_commands.call_count == 2
+    assert system_commands.call_args.args[0] == executed
+    assert system_commands.call_args.kwargs["env"]["LC_ALL"] == "C.UTF-8"
+    assert system_commands.call_args.kwargs["timeout"] == 15
 
 
-def test_sudo_structured_journal_keeps_json_arguments(run_command):
+def test_sudo_structured_journal_keeps_json_arguments(system_commands):
     modes = COMMANDS["structured"][Categories.LOGS]
     boot, warnings = modes["normal"]
     original = [command.copy() for command in modes["verbose_sudo"]]
-    run_command.side_effect = lambda command, **options: completed(command)
+    system_commands.side_effect = lambda command, **options: completed(command)
     collector = configured_collector(verbose=True, sudo=True)
 
     result = collector.collect(Categories.LOGS, "structured")
@@ -375,21 +383,28 @@ def test_sudo_structured_journal_keeps_json_arguments(run_command):
     assert [entry.command for entry in result.results] == original
     assert boot[-3:] == ["-b", "-n", "100"]
     assert warnings[-5:] == ["-b", "-p", "warning", "-n", "100"]
-    calls = [call.args[0] for call in run_command.call_args_list]
+    calls = [
+        command_key(call.args[0]) for call in system_commands.call_args_list
+    ]
     for query in (boot, warnings):
         assert query[0] == "journalctl"
         assert "--output=json" in query
         assert any(option.startswith("--output-fields=") for option in query)
-        assert calls.count(["sudo", "-n", *query]) == 1
-        assert query not in calls
+        assert calls.count(("sudo", "-n", *query)) == 1
+        assert tuple(query) not in calls
 
 
-def test_sudo_without_cached_authorization_is_denied(run_command):
+def test_sudo_without_cached_authorization_is_denied(system_commands):
     command = ["sudo", "journalctl", "--disk-usage"]
-    executed = ["sudo", "-n", "journalctl", "--disk-usage"]
+    executed = [
+        tool_path("sudo"),
+        "-n",
+        tool_path("journalctl"),
+        "--disk-usage",
+    ]
     stderr = b"sudo: a password is required\n"
-    run_command.side_effect = [
-        completed(["locale", "-a"], b"C\n"),
+    system_commands.side_effect = [
+        completed([tool_path("locale"), "-a"], b"C\n"),
         completed(executed, stderr=stderr, returncode=1),
     ]
 
@@ -397,7 +412,7 @@ def test_sudo_without_cached_authorization_is_denied(run_command):
         command
     )
 
-    assert run_command.call_args.args[0] == executed
+    assert system_commands.call_args.args[0] == executed
     assert result.command == command
     assert result.status == CommandStatus.DENIED
     assert result.returncode == 1
@@ -414,10 +429,15 @@ def test_sudo_without_cached_authorization_is_denied(run_command):
     ids=["missing", "permission-denied", "io-error"],
 )
 def test_collector_classifies_execution_errors(
-    run_command, exception, expected_status
+    system_commands, exception, expected_status
 ):
     command = ["getfacl", "/etc/sudoers"]
-    run_command.side_effect = [completed(["locale", "-a"], b"C\n"), exception]
+
+    @with_locale_response
+    def execute(argv, **options):
+        raise exception
+
+    system_commands.side_effect = execute
 
     result = configured_collector().execute_command(command)
 
@@ -428,14 +448,18 @@ def test_collector_classifies_execution_errors(
     assert result.stdout == b""
 
 
-def test_collector_keeps_partial_stdout_and_stderr_on_timeout(run_command):
+def test_collector_keeps_partial_stdout_and_stderr_on_timeout(system_commands):
     command = ["journalctl", "-b", "--output=json"]
     data = b'{"MESSAGE":"service started"}\n'
     warning = b"Failed to read one journal file\n"
-    run_command.side_effect = [
-        completed(["locale", "-a"], b"C\n"),
-        subprocess.TimeoutExpired(command, 15, output=data, stderr=warning),
-    ]
+
+    @with_locale_response
+    def execute(argv, **options):
+        raise subprocess.TimeoutExpired(
+            argv, options["timeout"], output=data, stderr=warning
+        )
+
+    system_commands.side_effect = execute
 
     result = configured_collector().execute_command(command)
 
@@ -478,13 +502,14 @@ def test_collector_keeps_partial_stdout_and_stderr_on_timeout(run_command):
     ],
 )
 def test_collector_classifies_real_command_diagnostics(
-    run_command, command, stderr, status
+    system_commands, command, stderr, status
 ):
-    run_command.side_effect = [
-        completed(["locale", "-a"], b"C\n"),
-        completed(command, stderr=stderr, returncode=1),
-    ]
+    @with_locale_response
+    def respond(argv, **options):
+        assert command_key(argv) == tuple(command)
+        return completed(argv, stderr=stderr, returncode=1)
 
+    system_commands.side_effect = respond
     result = configured_collector().execute_command(command)
 
     assert result.status == status

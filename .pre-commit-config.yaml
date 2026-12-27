@@ -53,7 +53,7 @@ repos:
     hooks:
       - id: validate
         name: Validate development environment
-        entry: bash -c 'source scripts/development/activate.sh 310 && bash scripts/development/validate.sh'
+        entry: bash scripts/development/validate.sh 310
         language: system
         pass_filenames: false
         always_run: true

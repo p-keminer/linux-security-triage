@@ -2,7 +2,6 @@ import copy
 import json
 import logging
 from pathlib import Path
-from subprocess import CompletedProcess
 
 import pytest
 
@@ -18,27 +17,23 @@ from linux_security_triage.datastructures.models import (
     ReportResult,
     SystemMetaData,
 )
-from linux_security_triage.logic.collector import Collector
 from linux_security_triage.parser.parser import TriageParser
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture
-def cmd(monkeypatch):
-    monkeypatch.setattr(Collector, "get_command_locale", lambda self: "C")
-    collector = Collector()
-
-    def command_result(*argv, data=b"", rc=0, stderr=b"", error=""):
-        command = list(argv)
-        result = CompletedProcess(command, rc, data, stderr)
-        status = (
-            CommandStatus.UNAVAILABLE
-            if rc is None
-            else collector.get_command_status(result)
-        )
+def cmd():
+    def command_result(
+        *argv,
+        data=b"",
+        rc=0,
+        stderr=b"",
+        error="",
+        status=CommandStatus.SUCCESS,
+    ):
         return CommandResult(
-            command,
+            list(argv),
             3,
             status,
             returncode=rc,
@@ -104,6 +99,9 @@ def test_sample_outputs_keep_all_data_or_source_issues(
             data=row["stdout"].encode(),
             rc=row["returncode"],
             stderr=row["stderr"].encode(),
+            status=CommandStatus(row["status"])
+            if row["returncode"]
+            else CommandStatus.SUCCESS,
         )
         for row in rows
     ]
@@ -129,6 +127,7 @@ def test_security_preserves_valid_settings_from_a_failed_source(cmd):
             rc=1,
             data=b"kernel.some = 2\n",
             stderr=b"No such file or directory",
+            status=CommandStatus.UNAVAILABLE,
         ),
         cmd(
             "stat",
@@ -423,6 +422,7 @@ def test_packages_distinguishes_empty_audit_from_missing_snap(cmd):
             "snap",
             "list",
             rc=None,
+            status=CommandStatus.UNAVAILABLE,
             error="[Errno 2] No such file or directory: 'snap'",
         ),
         cmd("dpkg", "--audit"),
@@ -511,6 +511,7 @@ def test_scheduled_distinguishes_empty_crontab_from_missing_directory(cmd):
             "/etc/cron.monthly",
             rc=1,
             stderr=b"No such file or directory",
+            status=CommandStatus.UNAVAILABLE,
         ),
     )
 
@@ -697,7 +698,9 @@ def test_unsupported_command_is_logged_without_fabricating_data(
 ):
     with caplog.at_level(logging.DEBUG, logger=TriageParser.__module__):
         data, issues = parse(
-            category, cmd("no_such_tool", rc=127), mode="NORMAL"
+            category,
+            cmd("no_such_tool", rc=127, status=CommandStatus.FAILED),
+            mode="NORMAL",
         )
 
     assert not data

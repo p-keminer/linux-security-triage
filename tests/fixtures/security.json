@@ -6,7 +6,8 @@
     ],
     "stdout": "",
     "stderr": "apparmor filesystem is not mounted.",
-    "returncode": 1
+    "returncode": 1,
+    "status": "unavailable"
   },
   {
     "command": [
@@ -14,7 +15,8 @@
     ],
     "stdout": "",
     "stderr": "command not found",
-    "returncode": 1
+    "returncode": 1,
+    "status": "unavailable"
   },
   {
     "command": [

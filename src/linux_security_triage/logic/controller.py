@@ -1,10 +1,12 @@
 import argparse
 import logging
+import os
 import subprocess
 import sys
 from datetime import datetime
 
 from linux_security_triage.config import Config
+from linux_security_triage.datastructures.commands import TRUSTED_PATH
 from linux_security_triage.datastructures.enums import (
     Categories,
     ConfigStatus,
@@ -20,10 +22,12 @@ from linux_security_triage.formatter.formatter_controller import (
     FormatterController,
 )
 from linux_security_triage.helper.controller_helper import (
+    change_path,
     evaluate_collection,
     evaluate_exitcode,
     evaluate_parsing,
     evaluate_statuses,
+    resolve_executable,
 )
 from linux_security_triage.logic.collector import Collector
 from linux_security_triage.parser.parser import TriageParser
@@ -208,8 +212,14 @@ class Controller:
                 end="",
                 flush=True,
             )
+            env = os.environ.copy()
+            env["PATH"] = TRUSTED_PATH
             if input() == "YES":
-                subprocess.run(["sudo", "-v"], check=True)
+                subprocess.run(  # noqa: S603
+                    resolve_executable(["sudo", "-v"]),
+                    check=True,
+                    env=change_path(os.environ.copy()),
+                )
                 return
 
             message = "Sudo privileges were not granted"

@@ -87,6 +87,7 @@
     ],
     "stdout": "",
     "stderr": "Permission denied",
-    "returncode": 1
+    "returncode": 1,
+    "status": "denied"
   }
 ]

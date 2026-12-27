@@ -189,10 +189,10 @@ class TriageParser:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
         malformed = False
         for index, line in enumerate(string.splitlines(), start=1):
-            line = line.strip()
-            if not line or line.startswith("#"):
+            new_line = line.strip()
+            if not new_line or new_line.startswith("#"):
                 continue
-            key, separator, value = line.partition("=")
+            key, separator, value = new_line.partition("=")
             key = key.strip()
             if not key or not separator:
                 malformed = True
@@ -291,14 +291,14 @@ class TriageParser:
             if not line: continue  # fmt: skip
 
             fields = line.split()
-            if len(fields) < 2:
+            if len(fields) < 2:  # noqa: PLR2004
                 self.logger.debug(
                     f"Expected at least one argument after {fields[0]} got {len(fields) - 1}, continued"
                 )
                 malformed = True
                 continue
             if fields[0] == "nameserver":
-                if len(fields) != 2:
+                if len(fields) != 2:  # noqa: PLR2004
                     self.logger.debug(
                         f"Expected one argument after {fields[0]} got {len(fields) - 1}, continued"
                     )
@@ -425,7 +425,7 @@ class TriageParser:
             try:
                 row = {
                     column: int(value)
-                    for column, value in zip(row_columns, values)
+                    for column, value in zip(row_columns, values, strict=True)
                     if value.lower() not in ("-", "n/a")
                 }
             except ValueError:
@@ -490,6 +490,7 @@ class TriageParser:
                     for column, value in zip(
                         columns,
                         (size, used, available, percent.removesuffix("%")),
+                        strict=True,
                     )
                     if value.lower() not in ("-", "n/a")
                 }
@@ -652,7 +653,7 @@ class TriageParser:
             if line == DECODING_ERROR: continue  # fmt: skip
             if re.fullmatch(r"[- ]+", line) or re.match(r"To\s{2,}Action\s{2,}From", line): continue  # fmt: skip
             fields = re.split(r"\s{2,}", line, maxsplit=2)
-            if len(fields) == 3:
+            if len(fields) == 3:  # noqa: PLR2004
                 destination, action, source = fields
                 rules.append(
                     dict(destination=destination, action=action, source=source)

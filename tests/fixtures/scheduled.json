@@ -21,7 +21,8 @@
     ],
     "stdout": "",
     "stderr": "no crontab for example",
-    "returncode": 1
+    "returncode": 1,
+    "status": "success"
   },
   {
     "command": [

@@ -19,6 +19,10 @@ from linux_security_triage.datastructures.models import (
     CommandStatus,
     SystemMetaData,
 )
+from linux_security_triage.helper.controller_helper import (
+    change_path,
+    resolve_executable,
+)
 
 
 class Collector:
@@ -35,7 +39,7 @@ class Collector:
     def init(self, verbose: bool, sudo: bool) -> None:
         self.verbose = verbose
         self.sudo = sudo
-        self.env = self.try_to_set_global_language()
+        self.env = self.set_environment()
 
     def collect(
         self, category: Categories, profile: str = "raw"
@@ -123,14 +127,14 @@ class Collector:
         # fmt: on
         return self.timeout
 
-    def get_command_locale(self) -> str:
+    def get_command_locale(self, environment: dict[str, str]) -> str:
         try:
-            result = subprocess.run(
-                ["locale", "-a"],
+            result = subprocess.run(  # noqa: S603
+                resolve_executable(["locale", "-a"]),
                 capture_output=True,
                 check=False,
                 timeout=self.timeout,
-                env={**os.environ, "LC_ALL": "C"},
+                env={**environment, "LC_ALL": "C"},
             )
         except (OSError, subprocess.TimeoutExpired):
             return "C"
@@ -142,27 +146,32 @@ class Collector:
             else "C"
         )
 
-    def try_to_set_global_language(self) -> dict[str, str]:
-        env = os.environ.copy()
-        env["LC_ALL"] = env["LANG"] = self.get_command_locale()
-        env.pop("LANGUAGE", None)
-        return env
+    def set_environment(self) -> dict[str, str]:
+        return self.try_to_set_global_language(change_path(os.environ.copy()))
+
+    def try_to_set_global_language(
+        self, environment: dict[str, str]
+    ) -> dict[str, str]:
+        environment["LC_ALL"] = environment["LANG"] = self.get_command_locale(
+            environment
+        )
+        environment.pop("LANGUAGE", None)
         # sudo applies its environment policy to the inherited locale.
+        return environment
 
     def check_cron_succes(self, result: subprocess.CompletedProcess) -> bool:
         return (
-            result.args == CURRENT_USER_CRON
-            and result.returncode == 1
+            result.returncode == 1
             and not result.stdout.strip()
             and CRON_SUCCESS in result.stderr
         )
 
     def get_command_status(
-        self, result: subprocess.CompletedProcess
+        self, result: subprocess.CompletedProcess, command: list[str]
     ) -> CommandStatus:
         # fmt: off
         if result.returncode == 0: return CommandStatus.SUCCESS
-        if self.check_cron_succes(result): return CommandStatus.SUCCESS
+        if command == CURRENT_USER_CRON and self.check_cron_succes(result): return CommandStatus.SUCCESS
         # fmt: on
         stderr = result.stderr.lower()
         # fmt: off
@@ -177,8 +186,8 @@ class Collector:
         )
         timeout = self.get_timeout(command)
         try:
-            result = subprocess.run(
-                execution_command,
+            result = subprocess.run(  # noqa: S603
+                resolve_executable(execution_command),
                 capture_output=True,
                 check=False,
                 timeout=timeout,
@@ -221,5 +230,5 @@ class Collector:
                 returncode=result.returncode,
                 stdout=result.stdout,
                 stderr=result.stderr,
-                status=self.get_command_status(result),
+                status=self.get_command_status(result, command),
             )

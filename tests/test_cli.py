@@ -3,16 +3,23 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import pytest
 
 from linux_security_triage import triage
 from linux_security_triage.config import Config
+from linux_security_triage.datastructures.commands import TRUSTED_PATH
 from linux_security_triage.datastructures.enums import Categories, ExitCode
 from linux_security_triage.datastructures.models import ReportResult
-from linux_security_triage.logic import collector, controller
+from linux_security_triage.logic import controller
 from linux_security_triage.logic.controller import Controller
+from tests.system_commands import (
+    command_key,
+    completed,
+    tool_path,
+    with_locale_response,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SUDO_ARGS = ("--users", "--verbose", "--sudo")
@@ -30,16 +37,6 @@ def run_cli(*arguments):
         timeout=10,
         check=False,
     )
-
-
-@pytest.fixture
-def commands(monkeypatch):
-    def unexpected(command, **options):
-        pytest.fail(f"Unexpected system command: {command[0]}")
-
-    run = Mock(side_effect=unexpected)
-    monkeypatch.setattr(collector.subprocess, "run", run)
-    return run
 
 
 @pytest.fixture
@@ -71,15 +68,13 @@ def invoke(monkeypatch, cli_config, isolated_logging):
     return main
 
 
+@with_locale_response
 def network_result(command, **options):
-    if command == ["locale", "-a"]:
-        return subprocess.CompletedProcess(command, 0, b"C.utf8\n", b"")
-    if command == ["cat", "/etc/resolv.conf"]:
-        return subprocess.CompletedProcess(
-            command, 0, b"nameserver 192.0.2.1\n", b""
-        )
-    if command[0] == "ip":
-        return subprocess.CompletedProcess(command, 0, b"[]", b"")
+    key = command_key(command)
+    if key == ("cat", "/etc/resolv.conf"):
+        return completed(command, b"nameserver 192.0.2.1\n")
+    if key[0] == "ip":
+        return completed(command, b"[]")
     pytest.fail(f"Unexpected system command: {command[0]}")
 
 
@@ -138,23 +133,23 @@ def test_invalid_report_formats_return_argument_exit_code(arguments, message):
     ],
 )
 def test_invalid_selection_stops_before_running_commands(
-    capsys, invoke, commands, arguments, message
+    capsys, invoke, system_commands, arguments, message
 ):
     outcome = invoke(*arguments)
 
     captured = capsys.readouterr()
     assert outcome == ExitCode.INVALID_ARGUMENTS
     assert message in captured.err
-    commands.assert_not_called()
+    system_commands.assert_not_called()
 
 
 # CONFIGURATION
 
 
 def test_config_only_displays_paths_without_creating_them(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
-    commands.side_effect = network_result
+    system_commands.side_effect = network_result
 
     outcome = invoke("--config")
 
@@ -164,13 +159,13 @@ def test_config_only_displays_paths_without_creating_them(
     assert str(tmp_path / "configured-logs") in terminal
     assert not (tmp_path / "configured-reports").exists()
     assert not (tmp_path / "configured-logs").exists()
-    commands.assert_not_called()
+    system_commands.assert_not_called()
     assert outcome == ExitCode.SUCCESS
 
 
 @pytest.mark.parametrize("missing", ["reports", "logs"])
 def test_config_only_reports_missing_required_paths(
-    invoke, cli_config, commands, missing, capsys
+    invoke, cli_config, system_commands, missing, capsys
 ):
     lines = cli_config.read_text(encoding="utf-8").splitlines()
     cli_config.write_text(
@@ -180,7 +175,7 @@ def test_config_only_reports_missing_required_paths(
         + "\n",
         encoding="utf-8",
     )
-    commands.side_effect = network_result
+    system_commands.side_effect = network_result
 
     outcome = invoke("--config")
 
@@ -194,7 +189,7 @@ def test_config_only_reports_missing_required_paths(
 
 @pytest.mark.parametrize("argument", ["--config", "--status"])
 def test_missing_configuration_stops_before_creating_reports(
-    invoke, cli_config, commands, capsys, argument
+    invoke, cli_config, system_commands, capsys, argument
 ):
     cli_config.unlink()
 
@@ -205,14 +200,14 @@ def test_missing_configuration_stops_before_creating_reports(
         assert "Configuration: failed" in terminal
     assert "Configured directories" not in terminal
     assert list(cli_config.parent.iterdir()) == []
-    commands.assert_not_called()
+    system_commands.assert_not_called()
 
 
 # SUDO
 
 
 def test_declining_sudo_does_not_run_authentication(
-    invoke, commands, monkeypatch, capsys
+    invoke, system_commands, monkeypatch, capsys
 ):
     prompt = "Allow triage to request sudo privileges? [YES/NO]"
 
@@ -230,17 +225,18 @@ def test_declining_sudo_does_not_run_authentication(
     captured = capsys.readouterr()
     assert "Sudo privileges were not granted" in captured.err
     assert prompt not in captured.out
-    commands.assert_not_called()
+    system_commands.assert_not_called()
 
 
 def test_sudo_authentication_runs_before_the_collector(
-    commands, monkeypatch, cli_config, isolated_logging
+    system_commands, monkeypatch, cli_config, isolated_logging
 ):
     monkeypatch.setattr(sys, "argv", [triage.__name__, *SUDO_ARGS])
     monkeypatch.setattr("builtins.input", lambda: "YES")
-    commands.side_effect = [
-        subprocess.CompletedProcess(["sudo", "-v"], 0),
-        subprocess.CompletedProcess(["locale", "-a"], 0, b"C.utf8\n", b""),
+    monkeypatch.setenv("PATH", "/untrusted-tools")
+    system_commands.side_effect = [
+        completed([tool_path("sudo"), "-v"]),
+        completed([tool_path("locale"), "-a"], b"C.utf8\n"),
     ]
 
     controller = Controller()
@@ -253,53 +249,70 @@ def test_sudo_authentication_runs_before_the_collector(
         assert controller.run() == ExitCode.SUCCESS
 
     assert controller.collector.sudo
-    assert commands.call_args_list[0] == call(["sudo", "-v"], check=True)
-    assert commands.call_args_list[1].args[0] == ["locale", "-a"]
+    authentication, locale = system_commands.call_args_list
+    assert authentication.args == ([tool_path("sudo"), "-v"],)
+    assert authentication.kwargs["check"] is True
+    assert authentication.kwargs["env"]["PATH"] == TRUSTED_PATH
+    assert command_key(locale.args[0]) == ("locale", "-a")
+    assert os.environ["PATH"] == "/untrusted-tools"
 
 
 def test_sudo_without_stdin_exits_cleanly(
-    invoke, commands, monkeypatch, capsys
+    invoke, system_commands, monkeypatch, capsys
 ):
     monkeypatch.setattr("builtins.input", Mock(side_effect=EOFError))
 
     assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
     assert "standard input is closed" in capsys.readouterr().err
-    commands.assert_not_called()
+    system_commands.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "error, message",
     [
         pytest.param(
-            subprocess.CalledProcessError(1, ["sudo", "-v"]),
+            subprocess.CalledProcessError(1, [tool_path("sudo"), "-v"]),
             "Could not validate sudo privileges",
             id="authentication-fails",
         ),
         pytest.param(
             FileNotFoundError("sudo"),
             "Sudo executable was not found",
-            id="sudo-missing",
+            id="sudo-disappeared-before-execution",
         ),
     ],
 )
 def test_sudo_authentication_failure_exits_cleanly(
-    invoke, commands, monkeypatch, capsys, *, error, message
+    invoke, system_commands, monkeypatch, capsys, *, error, message
 ):
     monkeypatch.setattr("builtins.input", lambda: "YES")
-    commands.side_effect = error
+    system_commands.side_effect = error
 
     assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
     assert message in capsys.readouterr().err
-    commands.assert_called_once_with(["sudo", "-v"], check=True)
+    assert system_commands.call_count == 1
+    assert system_commands.call_args.args == ([tool_path("sudo"), "-v"],)
+    assert system_commands.call_args.kwargs["check"] is True
+
+
+def test_sudo_lookup_failure_stops_before_execution(
+    invoke, system_commands, missing_programs, monkeypatch, capsys
+):
+    missing_programs.add("sudo")
+    monkeypatch.setattr("builtins.input", lambda: "YES")
+
+    assert invoke(*SUDO_ARGS, "--export", "json") == ExitCode.FAILED
+    assert "Sudo executable was not found" in capsys.readouterr().err
+    system_commands.assert_not_called()
 
 
 # REPORTS AND EXIT CODES
 
 
 def test_cli_can_display_and_export_multiple_formats(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
-    commands.side_effect = network_result
+    system_commands.side_effect = network_result
 
     outcome = invoke(
         "--network", "-o", "json", "raw-txt", "-e", "json", "raw-structured"
@@ -340,7 +353,7 @@ def test_cli_can_display_and_export_multiple_formats(
 
 
 def test_listeners_and_services_have_raw_text_and_structured_data(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
     raw_outputs = {
         ("ss", "-tuln"): (
@@ -384,19 +397,15 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
             "--all",
         ): b'[{"unit":"example.socket","activates":["example.service"]}]\n',
     }
-    responses = {
-        ("locale", "-a"): b"C.utf8\n",
-        **raw_outputs,
-        **structured_outputs,
-    }
+    responses = {**raw_outputs, **structured_outputs}
 
+    @with_locale_response
     def execute(command, **options):
-        assert tuple(command) in responses, command
-        return subprocess.CompletedProcess(
-            command, 0, responses[tuple(command)], b""
-        )
+        key = command_key(command)
+        assert key in responses, key
+        return completed(command, responses[key])
 
-    commands.side_effect = execute
+    system_commands.side_effect = execute
     outcome = invoke(
         "--listeners",
         "--services",
@@ -453,23 +462,22 @@ def test_listeners_and_services_have_raw_text_and_structured_data(
 
 
 def test_all_exports_both_profiles_across_categories(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
     stdout = {
-        ("locale", "-a"): b"C.utf8\n",
         ("cat", "/etc/resolv.conf"): b"nameserver 192.0.2.1\n",
         ("ss", "-tuln"): b"tcp LISTEN 127.0.0.1:8080\n",
         ("ss", "-H", "-O", "-tuln"): b"tcp LISTEN 0 128 127.0.0.1:8080 *:*\n",
     }
 
+    @with_locale_response
     def execute(command, **options):
-        if tuple(command) not in stdout:
-            raise FileNotFoundError(command[0])
-        return subprocess.CompletedProcess(
-            command, 0, stdout[tuple(command)], b""
-        )
+        key = command_key(command)
+        if key not in stdout:
+            raise FileNotFoundError(key[0])
+        return completed(command, stdout[key])
 
-    commands.side_effect = execute
+    system_commands.side_effect = execute
     outcome = invoke("--all", "--export", "json", "raw-txt", "raw-structured")
     assert outcome == ExitCode.PARTIAL
 
@@ -502,21 +510,21 @@ def test_all_exports_both_profiles_across_categories(
 
 
 def test_partial_journal_exports_data_and_preserves_source_errors(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
     entry = b'{"MESSAGE":"Started OpenSSH server","PRIORITY":"6"}\n'
     truncated = b'{"MESSAGE":"Starting'
     timeout_warning = b"Journal read stalled\n"
     denial = b"Failed to open journal files: Permission denied\n"
 
+    @with_locale_response
     def execute(command, **options):
-        if command == ["locale", "-a"]:
-            return subprocess.CompletedProcess(command, 0, b"C.utf8\n", b"")
-        assert command[0] == "journalctl"
-        if "--output=json" not in command:
-            return subprocess.CompletedProcess(command, 0, b"", b"")
-        if "-p" in command:
-            return subprocess.CompletedProcess(command, 1, b"", denial)
+        key = command_key(command)
+        assert key[0] == "journalctl"
+        if "--output=json" not in key:
+            return completed(command)
+        if "-p" in key:
+            return completed(command, stderr=denial, returncode=1)
         raise subprocess.TimeoutExpired(
             command,
             options["timeout"],
@@ -524,7 +532,7 @@ def test_partial_journal_exports_data_and_preserves_source_errors(
             stderr=timeout_warning,
         )
 
-    commands.side_effect = execute
+    system_commands.side_effect = execute
     outcome = invoke("--logs", "--export", "json", "raw-structured")
     assert outcome == ExitCode.PARTIAL
 
@@ -557,14 +565,10 @@ def test_partial_journal_exports_data_and_preserves_source_errors(
 
 
 def test_missing_ip_preserves_dns_and_reports_partial_success(
-    invoke, commands, capsys
+    invoke, system_commands, missing_programs, capsys
 ):
-    def execute(command, **options):
-        if command[0] == "ip":
-            raise FileNotFoundError("ip not found")
-        return network_result(command, **options)
-
-    commands.side_effect = execute
+    missing_programs.add("ip")
+    system_commands.side_effect = network_result
 
     assert invoke("--network", "--output", "json") == ExitCode.PARTIAL
     terminal = capsys.readouterr().out
@@ -574,14 +578,14 @@ def test_missing_ip_preserves_dns_and_reports_partial_success(
 
 
 def test_truncated_ip_json_produces_a_partial_exit_code(
-    invoke, commands, capsys
+    invoke, system_commands, capsys
 ):
     def execute(command, **options):
-        if command == ["ip", "-j", "address", "show"]:
-            return subprocess.CompletedProcess(command, 0, b"[", b"")
+        if command_key(command) == ("ip", "-j", "address", "show"):
+            return completed(command, b"[")
         return network_result(command, **options)
 
-    commands.side_effect = execute
+    system_commands.side_effect = execute
 
     assert invoke("--network", "--output", "json") == ExitCode.PARTIAL
     terminal = capsys.readouterr().out
@@ -589,13 +593,11 @@ def test_truncated_ip_json_produces_a_partial_exit_code(
     assert '"parsing_status": "invalid"' in terminal
 
 
-def test_missing_ss_reports_failed_collection(invoke, commands, capsys):
-    def execute(command, **options):
-        if command[0] == "ss":
-            raise FileNotFoundError("ss not found")
-        return network_result(command, **options)
-
-    commands.side_effect = execute
+def test_missing_ss_reports_failed_collection(
+    invoke, system_commands, missing_programs, capsys
+):
+    missing_programs.add("ss")
+    system_commands.side_effect = network_result
 
     assert invoke("--listeners", "--output", "json") == ExitCode.FAILED
     terminal = capsys.readouterr().out
@@ -604,11 +606,11 @@ def test_missing_ss_reports_failed_collection(invoke, commands, capsys):
 
 
 def test_blocked_export_produces_a_failed_exit_code(
-    invoke, commands, tmp_path, capsys
+    invoke, system_commands, tmp_path, capsys
 ):
     blocked = tmp_path / "configured-reports"
     blocked.touch()
-    commands.side_effect = network_result
+    system_commands.side_effect = network_result
 
     assert invoke("--network", "--export", "json") == ExitCode.FAILED
     terminal = capsys.readouterr().out

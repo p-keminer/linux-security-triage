@@ -1,3 +1,6 @@
+import shutil
+
+from linux_security_triage.datastructures.commands import TRUSTED_PATH
 from linux_security_triage.datastructures.dictionaries import EXITCODE_MAPPING
 from linux_security_triage.datastructures.enums import (
     CommandStatus,
@@ -10,6 +13,33 @@ from linux_security_triage.datastructures.models import (
     ParsedReportResult,
     ReportResult,
 )
+
+
+def get_full_path(program: str) -> str | None:
+    return shutil.which(cmd=program, path=TRUSTED_PATH)
+
+
+def try_change_path(command: list[str], index: int) -> list[str]:
+    if (path := get_full_path(command[index])) is None:
+        raise FileNotFoundError(
+            f"{command[index]} not found in {TRUSTED_PATH}"
+        )
+    command[index] = path
+    return command
+
+
+def resolve_executable(command: list[str]) -> list[str]:
+    MIN_LENGTH_SUDO = 2
+    if command[0] == "sudo" and (
+        len(command) > MIN_LENGTH_SUDO and not command[2].startswith("-")
+    ):
+        return try_change_path(try_change_path(command.copy(), 2), 0)
+    return try_change_path(command.copy(), 0)
+
+
+def change_path(environment: dict[str, str]) -> dict[str, str]:
+    environment["PATH"] = TRUSTED_PATH
+    return environment
 
 
 def evaluate_statuses(
