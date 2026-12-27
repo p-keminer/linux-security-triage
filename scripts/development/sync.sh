@@ -1,26 +1,17 @@
 #!/usr/bin/env bash
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh" || exit 1
-
-if ! check_setup_requirements; then
+script_dir=$(dirname -- "${BASH_SOURCE[0]}") || exit 2
+# shellcheck source=scripts/development/lib/common.sh
+source "$script_dir/lib/common.sh" || {
+  printf '[ERROR] Cannot load the development library at %s.\n' "$script_dir/lib/common.sh" >&2
   exit 2
-fi
+}
 
-for MODE in {310,311,312}; do
+require_no_args "$@" || exit 2
 
-  if ! EXPECTED_VENV=$(get_venv_path "$MODE"); then
-    print_error "Expected 312, 311, 310 got $MODE" "INVALID ARGUMENT"
-    exit 3
-  fi
-
-  VERSION=$(create_python_version "$MODE")
-  if ! create_venv "$EXPECTED_VENV" "$VERSION"; then
-    print_error "uv sync $VERSION" "FAILED"
-    exit 4
-  fi
-
-  print_success "uv sync $VERSION" "SUCCESS"
-
-done
-
-exit 0
+root=$(get_project_root) || exit 2
+cd -- "$root" || {
+  error "Cannot enter the project root at $root."
+  exit 2
+}
+sync_environments "${TRIAGE_PYTHONS[@]}"

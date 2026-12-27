@@ -15,7 +15,9 @@ env-*/
 .pytest_cache/
 /coverage/
 build/
+.build-*/
 dist/
+dist-tmp/
 *.egg-info/
 /validation/
 

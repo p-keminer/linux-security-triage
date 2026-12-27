@@ -1,63 +1,51 @@
 #!/usr/bin/env bash
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  echo "Use source to execute this script." >&2
-  exit 1
-fi
+_triage_activate() {
+  unset -f _triage_activate
+  local script_dir library path mode=${1-312} arguments
+  script_dir=$(dirname -- "${BASH_SOURCE[0]}") || return 2
+  library="$script_dir/lib/common.sh"
+  if [[ ! -r $library ]]; then
+    printf '[ERROR] Cannot read the development library at %s.\n' "$library" >&2
+    return 2
+  fi
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh" || return 1
+  # Load the library only in subshells to preserve the calling shell.
+  path=$(
+    # shellcheck source=scripts/development/lib/common.sh
+    source "$library" || exit 2
+    if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+      error "Activation must run in your current Bash session. Run: source scripts/development/activate.sh [310|311|312]"
+      exit 2
+    fi
+    if (($# > 1)); then
+      printf -v arguments ' %q' "$@"
+      error "Activation accepts one optional Python version (received:$arguments). Run: activate-venv [310|311|312] or source scripts/development/activate.sh [310|311|312]"
+      exit 2
+    fi
+    root=$(get_project_root) || exit 2
+    venv_path=$(select_venv "$root" "$mode") || exit 2
+    if [[ ! -r $venv_path/bin/activate ]]; then
+      error "Cannot read $venv_path/bin/activate. Inspect or recreate the environment before activating it."
+      exit 2
+    fi
+    printf '%s\n' "$venv_path"
+  ) || return 2
 
-if ! check_argument_count "$@"; then
-  print_error "Arguments" "INVALID"
-  return 2
-fi
+  # shellcheck disable=SC1091
+  if ! source "$path/bin/activate" || [[ ${VIRTUAL_ENV:-} != "$path" ]]; then
+    (
+      # shellcheck source=scripts/development/lib/common.sh
+      source "$library" || exit 2
+      error "Could not activate $path using $path/bin/activate. Check the activation file."
+    )
+    return 1
+  fi
+  (
+    # shellcheck source=scripts/development/lib/common.sh
+    source "$library" || exit 2
+    success "Activated .venv-$mode at $path."
+  )
+}
 
-MODE="${1:-312}"
-
-if ! check_python_version "$MODE"; then
-  print_error "Python version $MODE" "INVALID"
-  return 3
-fi
-
-if ! PROJECT_ROOT=$(get_project_root); then
-  print_error "Project root" "NOT AVAILABLE"
-  return 4
-fi
-
-if ! EXPECTED_VENV=$(get_venv_path "$MODE"); then
-  print_error "Virtual environment path" "INVALID"
-  return 5
-fi
-
-if ! check_venv_exists "$EXPECTED_VENV"; then
-  print_error "$EXPECTED_VENV" "NOT AVAILABLE"
-  return 6
-fi
-
-if ! source "$EXPECTED_VENV/bin/activate"; then
-  print_error "$EXPECTED_VENV" "ACTIVATION FAILED"
-  return 7
-fi
-
-TRIAGE_ROOT="$PROJECT_ROOT"
-ACTUAL_VENV="$EXPECTED_VENV"
-UV_PROJECT_ENVIRONMENT="$ACTUAL_VENV"
-
-export TRIAGE_ROOT ACTUAL_VENV UV_PROJECT_ENVIRONMENT
-
-print_success "$ACTUAL_VENV" "ACTIVE"
-
-printf "\n%bEXPORTED VARIABLES%b\n" "$BOLD" "$RESET"
-
-printf "  %b%-22s%b -> %s\n" \
-  "$BOLD" "TRIAGE_ROOT" "$RESET" "$TRIAGE_ROOT"
-
-printf "  %b%-22s%b -> %s\n" \
-  "$BOLD" "ACTUAL_VENV" "$RESET" "$ACTUAL_VENV"
-
-printf "  %b%-22s%b -> %s\n" \
-  "$BOLD" "UV_PROJECT_ENVIRONMENT" "$RESET" "$UV_PROJECT_ENVIRONMENT"
-
-unset MODE PROJECT_ROOT EXPECTED_VENV
-
-return 0
+_triage_activate "$@"

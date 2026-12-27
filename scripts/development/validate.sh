@@ -1,102 +1,88 @@
 #!/usr/bin/env bash
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh" || exit 1
+script_dir=$(dirname -- "${BASH_SOURCE[0]}") || exit 2
+# shellcheck source=scripts/development/lib/common.sh
+source "$script_dir/lib/common.sh" || {
+  printf '[ERROR] Cannot load the development library at %s.\n' "$script_dir/lib/common.sh" >&2
+  exit 2
+}
 
-if ! check_full_requirements; then
-  print_error "validation requirements" "NOT MATCH"
+root=$(get_project_root) || exit 2
+cd -- "$root" || {
+  error "Cannot enter the project root at $root."
+  exit 2
+}
+if ((EUID == 0)); then
+  error "validate.sh requires an unprivileged Bash session. Run it as your regular user without sudo."
   exit 2
 fi
 
-if ! mkdir -p validation; then
-  print_error "could not create validation/" "FAILED"
-  exit 4
+# run_check invokes this function through its command argument.
+# shellcheck disable=SC2317
+check_ruff() {
+  local ruff=$1 status
+  require_tools "$ruff" || return 2
+  "$ruff" check . && return 0
+  status=$?
+  if ((status == 1)); then
+    "$ruff" check . --statistics
+  fi
+  return "$status"
+}
+
+modes=("${TRIAGE_PYTHONS[@]}")
+if (($#)); then
+  mode=$(select_python_mode "$@") || exit 2
+  modes=("$mode")
 fi
 
-export UV_PROJECT_ENVIRONMENT="$ACTUAL_VENV"
+require_tools flock || exit 2
+check_tmp=
+trap 'finish_checks "$?" || exit 1' EXIT
+trap 'interrupted HUP 129' HUP
+trap 'interrupted INT 130' INT
+trap 'interrupted TERM 143' TERM
+start_checks validate || exit 1
+for mode in "${modes[@]}"; do
+  reset_check_scope "python-$mode" || exit 1
+done
+require_tools uv || exit 2
 
-COUNT=0
-
-printf "\n%bVALIDATION%b\n" "$BOLD" "$RESET"
-
-printf "\n%bchecking REQUIREMENTS%b\n" "$BOLD" "$RESET"
-
-if uv pip check --python "$ACTUAL_VENV/bin/python" \
-  >validation/requirements.txt 2>&1; then
-  print_success "requirements" "SUCCEEDED"
-  rm -f validation/requirements.txt
-else
-  print_error "requirements" "FAILED"
-  COUNT=$((COUNT + 1))
+# Keep going after a failed check or an unavailable environment.
+checks_per_environment=6
+venv_paths=()
+unavailable=()
+for mode in "${modes[@]}"; do
+  if venv_path=$(select_venv "$root" "$mode"); then
+    venv_paths+=("$venv_path")
+  else
+    unavailable+=("$mode")
+  fi
+done
+if ((${#venv_paths[@]} == 0)); then
+  exit 2
 fi
+for mode in "${unavailable[@]}"; do
+  skip_check ".venv-$mode is unavailable ($checks_per_environment checks skipped)" "$checks_per_environment"
+done
+for venv_path in "${venv_paths[@]}"; do
+  name=${venv_path##*/}
+  scope="python-${name#.venv-}"
+  python="$venv_path/bin/python"
+  ruff="$venv_path/bin/ruff"
+  log_python=$python
+  run_check "$scope/dependencies.log" "Installed dependencies in $name" run_uv pip check --python "$python"
+  run_check "$scope/lockfile.log" "Development environment $name matches uv.lock" sync_venv "$venv_path" --check
+  run_check "$scope/ruff-check.log" "Python lint in $name (ruff check .)" check_ruff "$ruff"
+  run_check "$scope/ruff-format.log" "Python formatting in $name (ruff format --check .)" "$ruff" format --check .
+  run_check "$scope/shfmt.log" "Bash formatting in $name (shfmt diff for scripts/development/)" format_shell "$venv_path" -d
+  run_check "$scope/pytest.log" "Regular and unprivileged live tests in $name" "$python" -m pytest --live \
+    --verbosity=-1 --tb=long --no-showlocals
+done
 
-if uv sync --check --locked --python "$ACTUAL_VENV/bin/python" \
-  >validation/lock.txt 2>&1; then
-  print_success "lock" "SUCCEEDED"
-  rm -f validation/lock.txt
-else
-  print_error "lock" "FAILED"
-  COUNT=$((COUNT + 1))
+status=0
+summarize_checks "$((checks_per_environment * ${#modes[@]}))" || status=1
+if ((${#unavailable[@]})); then
+  exit 2
 fi
-
-printf "\n%bchecking RUFF%b\n" "$BOLD" "$RESET"
-
-if ruff check . >validation/ruff-check.txt 2>&1; then
-  print_success "ruff check" "SUCCEEDED"
-  rm -f validation/ruff-check.txt
-else
-  ruff check . --statistics >>validation/ruff-check.txt 2>&1
-  print_error "ruff check" "FAILED"
-  COUNT=$((COUNT + 1))
-fi
-
-if ruff format --check . >validation/ruff-format.txt 2>&1; then
-  print_success "ruff format check" "SUCCEEDED"
-  rm -f validation/ruff-format.txt
-else
-  print_error "ruff format check" "FAILED"
-  COUNT=$((COUNT + 1))
-fi
-
-printf "\n%bchecking SHFMT%b\n" "$BOLD" "$RESET"
-
-if shfmt "${SHFMT_ARGS[@]}" -d scripts/development/ >validation/shfmt-check.txt 2>&1; then
-  print_success "shfmt format check" "SUCCEEDED"
-  rm -f validation/shfmt-check.txt
-else
-  print_error "shfmt format check" "FAILED"
-  COUNT=$((COUNT + 1))
-fi
-
-printf "\n%bexecuting TESTS (${ACTUAL_VENV##*/})%b\n" "$BOLD" "$RESET"
-
-if python -m pytest >validation/pytest.txt 2>&1; then
-  print_success "pytest" "SUCCEEDED"
-  rm -f validation/pytest.txt
-else
-  print_error "pytest" "FAILED"
-  COUNT=$((COUNT + 1))
-fi
-
-printf "\n%bexecuting LIVE TESTS (${ACTUAL_VENV##*/})%b\n" "$BOLD" "$RESET"
-
-if python -m pytest --live >validation/pytest-live.txt 2>&1; then
-  print_success "pytest live" "SUCCEEDED"
-  rm -f validation/pytest-live.txt
-else
-  print_error "pytest live" "FAILED"
-  COUNT=$((COUNT + 1))
-fi
-
-printf "\n%bRESULT%b\n" "$BOLD" "$RESET"
-
-if [ "$COUNT" -ne 0 ]; then
-  print_error "$COUNT validation checks" "FAILED"
-  printf "Reports: %s/validation/\n" "$TRIAGE_ROOT"
-  exit 6
-fi
-
-rm -rf validation
-
-print_success "Validation" "SUCCEEDED"
-
-exit 0
+exit "$status"

@@ -52,7 +52,6 @@ lint = [
 ]
 
 package = [
-    "build==1.6.1",
     "twine==7.0.0",
 ]
 
@@ -60,7 +59,7 @@ dev = [
     { include-group = "test" },
     { include-group = "lint" },
     { include-group = "package" },
-    "pre-commit==4.6.2"
+    "pre-commit==4.6.2",
 ]
 
 [build-system]

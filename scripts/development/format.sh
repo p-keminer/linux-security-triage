@@ -1,27 +1,28 @@
 #!/usr/bin/env bash
 
-source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh" || exit 1
-
-if ! check_validation_requirements; then
-  print_error "validation requirements" "NOT MATCH"
+script_dir=$(dirname -- "${BASH_SOURCE[0]}") || exit 2
+# shellcheck source=scripts/development/lib/common.sh
+source "$script_dir/lib/common.sh" || {
+  printf '[ERROR] Cannot load the development library at %s.\n' "$script_dir/lib/common.sh" >&2
   exit 2
+}
+
+root=$(get_project_root) || exit 2
+cd -- "$root" || {
+  error "Cannot enter the project root at $root."
+  exit 2
+}
+venv_path=$(select_venv "$root" "$@") || exit 2
+require_tools "$venv_path/bin/ruff" "$venv_path/bin/shfmt" || exit 2
+
+if ! "$venv_path/bin/ruff" format .; then
+  error "Ruff could not format Python files in $root. Check the Ruff error above."
+  exit 1
 fi
+success "Ruff formatted Python files in $root."
 
-if ! check_change_to_project_root; then
-  exit 3
+if ! format_shell "$venv_path" -w; then
+  error "shfmt could not format Bash scripts under $root/scripts/development. Check the shfmt error above."
+  exit 1
 fi
-
-if ! ruff format .; then
-  print_error "ruff format" "FAILED"
-  exit 4
-fi
-
-print_success "ruff format" "SUCCESS"
-
-if ! shfmt "${SHFMT_ARGS[@]}" -w scripts/development/; then
-  print_error "shfmt format" "FAILED"
-  exit 5
-fi
-
-print_success "shfmt format" "SUCCESS"
-exit 0
+success "shfmt formatted Bash scripts under $root/scripts/development."
