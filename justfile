@@ -36,18 +36,23 @@ format *args:
 build:
     "{{scripts_dir}}/build.sh"
 
+# Run only normal tests
 tests:
     python -m pytest
 
+# Run only live-tests
 live-tests:
     python -m pytest --live -m live
 
+# Run all tests
 all-tests:
     python -m pytest --live
-
 
 # Build and validate distribution packages
 packages: build validate-packages
 
 # Run complete project validation
 check-all: validate packages
+
+# Run complete setup and validation
+ci: setup check-all
