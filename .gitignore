@@ -4,23 +4,32 @@ __pycache__/
 
 # virtual environments
 .venv/
+.venv-*/
 venv/
+venv-*/
 env/
+env-*/
+
 
 # tests / tooling caches
 .pytest_cache/
-.coverage
-htmlcov/
+/coverage/
 build/
+.build-*/
 dist/
+dist-tmp/
 *.egg-info/
+/validation/
 
-# formatter
+# reports
 reports/**/*.json
 reports/**/*.txt
 *.log
-
+tmp/
+*.zip
 
 # environment / secrets
 .env
 .env.*
+
+

@@ -1,4 +1,15 @@
-<a name="top"></a>
+<a id="top"></a>
+
+<div align="center">
+
+[![Deutsch](https://img.shields.io/badge/🇩🇪_Deutsch-24292f?style=for-the-badge)](#linux-security-triage)
+[![English](https://img.shields.io/badge/🇬🇧_English-24292f?style=for-the-badge)](#linux-security-triage-1)
+
+</div>
+
+---
+
+<a id="deutsch"></a>
 
 <div align="center">
 
@@ -20,16 +31,19 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 
 [![Einstieg](https://img.shields.io/badge/Einstieg-24292f?style=for-the-badge)](#einstieg)
 [![Klonen](https://img.shields.io/badge/Klonen-24292f?style=for-the-badge)](#repository-klonen)
+[![Konfiguration](https://img.shields.io/badge/Konfiguration-24292f?style=for-the-badge)](#konfiguration)
 [![Nutzung](https://img.shields.io/badge/Nutzung-24292f?style=for-the-badge)](#nutzung)
-[![Struktur](https://img.shields.io/badge/Struktur-24292f?style=for-the-badge)](#struktur)
-[![Datenfluss](https://img.shields.io/badge/Datenfluss-24292f?style=for-the-badge)](#datenfluss)
-[![Klassendiagramme](https://img.shields.io/badge/Klassendiagramme-24292f?style=for-the-badge)](#klassendiagramme)
+[![Entwicklung](https://img.shields.io/badge/Entwicklung-24292f?style=for-the-badge)](scripts/README.md)
+[![Dokumentation](https://img.shields.io/badge/Dokumentation-24292f?style=for-the-badge)](docs/README.md)
+[![Struktur](https://img.shields.io/badge/Struktur-24292f?style=for-the-badge)](docs/architecture/structure.md)
+[![Datenfluss](https://img.shields.io/badge/Datenfluss-24292f?style=for-the-badge)](docs/architecture/data-flow.md)
+[![Klassendiagramme](https://img.shields.io/badge/Klassendiagramme-24292f?style=for-the-badge)](docs/architecture/README.md)
 
 ---
 
 
-**Stand: 21.12.2026** - In Bearbeitung
-> **Nächster Schritt: Kompatibilitätstest und weitere Entwicklungsinfrastuktur einrichten**
+**Stand: 27.12.2026** - In Bearbeitung
+> **Nächster Schritt: Linux-Testumgebungen und CI/CD einrichten**
  </div>
 
 ---
@@ -44,13 +58,23 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 
 ### Voraussetzungen
 
+#### Laufzeitvoraussetzungen
+
 | Voraussetzung | Verwendung |
 | --- | --- |
-| Linux oder WSL2  | Der Collector nutzt Linux-Werkzeuge. Dienste, Sitzungen und Journal hängen von der jeweiligen Systemkonfiguration ab |
-| Python ab 3.10 | Getestet wurden Python 3.10, 3.11 und 3.12 unter Ubuntu 24.04 in WSL2 |
+| Linux oder WSL2 | Es werden Linux-Werkzeuge genutzt. Dienste, Sitzungen und Journal hängen von der jeweiligen Systemkonfiguration ab |
+| Python ab 3.10 | Getestet unter Ubuntu 24.04 in WSL2 mit Python 3.10, 3.11 und 3.12. Unter Python 3.10 wird `tomli` mitinstalliert |
+| Linux-Systemwerkzeuge | Die benötigten Befehle richten sich nach gewählten Kategorien und Optionen |
+
+#### Entwicklungsvoraussetzungen
+
+| Voraussetzung | Verwendung |
+| --- | --- |
 | Git | Repository klonen |
-| Linux-Systemwerkzeuge | Die benötigten Befehle richten sich nach den gewählten Kategorien und Optionen |
-| `venv`, `pip` und `pytest` | lokale Python-Testumgebung |
+| Bash, uv und uvx | Entwicklungsumgebungen und Werkzeuge verwalten |
+| Python 3.10, 3.11 und 3.12 | Kompatibilitätsprüfungen |
+
+Weitere Voraussetzungen: [Entwicklungsinfrastruktur](scripts/README.md).
 
 ---
 #### Werkzeuge
@@ -65,7 +89,7 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 | Pakete | `apt`, `apt-cache`, `dpkg`, `dpkg-query` und bei Snap-Installationen `snap` |
 
 >[!TIP]
->Fehlende oder nicht zugängliche Werkzeuge/Quellen erscheinen im Bericht. Die vollständigen Befehlslisten stehen in [datastructures/commands.py](datastructures/commands.py).
+>Fehlende oder nicht zugängliche Werkzeuge/Quellen erscheinen im Bericht. Die vollständigen Befehlslisten stehen in [datastructures/commands.py](src/linux_security_triage/datastructures/commands.py).
 
 ---
 
@@ -87,76 +111,108 @@ git clone https://gitlab.thga.de/philip.keminer/linux-security-triage.git
 cd linux-security-triage
 ```
 ---
+<a name="paket-installieren"></a>
+
+### Paket installieren
+
+zur Nutzung ohne Entwicklungswerkzeuge:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+zur Nutzung mit Entwicklungswerkzeugen:
+
+```bash
+source scripts/development/shell-integration.sh
+setup-venvs
+just --list
+```
+
+---
+
+<a name="konfiguration"></a>
+
+### Konfiguration
+
+Die Pfade stehen in [config.toml](src/linux_security_triage/config.toml). `reports` und `logs` sind gefordert. Pfade müssen nach Auflösung von ~ absolut sein.
+
+| Eintrag | Standardpfad | Verwendung |
+| --- | --- | --- |
+| `reports` | `~/.local/share/linux-security-triage/reports` | JSON- und TXT-Exporte |
+| `logs` | `~/.local/state/linux-security-triage/logs` | Logdateien pro Lauf |
+
+```bash
+triage --config
+```
+
+Der Aufruf prüft die Konfiguration lesend und zeigt die Pfade an. Logdateien entstehen beim regulären Lauf, Reportdateien beim Export.
+
+---
+
 <a name="dateiberechtigungen-setzen"></a>
 
 #### Dateiberechtigungen setzen
 
 ```bash
-chmod 0700 . 
-chmod 0600 triage.py
+chmod 0700 .
+chmod 0600 src/linux_security_triage/triage.py
 ```
 
 | Neu angelegt | Modus | Rechte für Eigentümer, Gruppe und andere |
 | --- | --- | --- |
-| `reports/json/` und `reports/txt/` | `0700` | Lesen, Schreiben, Betreten für den Eigentümer. Keine Rechte für weitere. |
-| Exportierte JSON- und TXT-Dateien | `0600` | Lesen und Schreiben für den Eigentümer. Keine Rechte für weitere |
->[!IMPORTANT]
->Die durch Linux Security Triage Automatisch gesetzten Dateiberechtigungen mittels `mkdir(mode=Modus, exist_ok=True)` gelten nur bei Neuerstellung. Bereits vorhandene Verzeichnisse werden nicht nachträglich korrigiert.
+| Report- und Logverzeichnisse sowie `json/` und `txt/` | `0700` | Lesen, Schreiben und Betreten nur für den Eigentümer |
+| Exportierte JSON- und TXT-Dateien sowie Logdateien | `0600` | Lesen und Schreiben nur für den Eigentümer |
+
+Die automatischen Berechtigungen gelten bei Neuanlage.
 
 ---
 <a name="dateiberechtigungen-kontrollieren"></a>
 
 #### Dateiberechtigungen kontrollieren
 
-
 | Aspekt | Modus | Grund |
 | --- | --- | --- |
-| Projektverzeichnis   | 0700 | Schutz des Verzeichnisses |
-| Exportverzeichnis   | 0700 | Schutz des Verzeichnisses |
-| Exportdateien    | 0600| sensible Systeminformationen |
-| triage.py    | 0600| Ausführung über Python |
-
-
+| Projektverzeichnis | `0700` | Schutz des Verzeichnisses |
+| Report- und Logverzeichnisse | `0700` | Schutz der Ausgabe |
+| Report- und Logdateien | `0600` | Sensible Systeminformationen |
+| `src/linux_security_triage/triage.py` | `0600` | Ausführung über Python |
 
 ```bash
-stat -c '%a %U:%G %n' . triage.py
-find reports/ -maxdepth 2 -exec stat -c '%a %U:%G %n' {} +
+stat -c '%a %U:%G %n' . src/linux_security_triage/triage.py
+find "$HOME/.local/share/linux-security-triage/reports" \
+     "$HOME/.local/state/linux-security-triage/logs" \
+     -maxdepth 2 -exec stat -c '%a %U:%G %n' {} +
 ```
-gegebenenfalls Eigentümer korrigieren und an den aktuell angemeldeten Benutzer weitergeben:
+Gegebenenfalls den Eigentümer auf den aktuell angemeldeten Benutzer setzen.
 
 ```bash
 sudo chown -R "$(id -un):$(id -gn)" .
 ```
 
-
 >[!NOTE]
->Für die Programmdateien genügen Leserechte.
->Python liest das Skript mit `python3 triage.py` direkt. Für `--export` braucht der Benutzer Schreibrechte im Exportordner oder im übergeordneten Verzeichnis, wenn der Exportordner noch oder erneut angelegt werden muss.
+>Für die Programmdateien genügen Leserechte. Für Logdateien und Exporte braucht der Benutzer Schreibrechte an den konfigurierten Pfaden oder in deren übergeordneten Verzeichnissen.
 
----
-<a name="testumgebung-einrichten"></a>
-
-#### Testumgebung einrichten
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install pytest
-```
 ---
 <a name="testen"></a>
 
 #### Testen
 >[!WARNING]
->Live-Tests führen mit installierten Linux-Werkzeugen Erfassung und Parsing für alle zehn Kategorien im normalen und ausführlichen Modus aus. Beide Läufe ohne Root-Rechte.
+>Live-Tests führen mit installierten Linux-Werkzeugen Erfassung und Parsing für alle Kategorien im normalen und ausführlichen Modus aus. Beide Läufe ohne Root-Rechte.
 >Standardtests verwenden Beispieldaten, simulierte Systembefehle und temporäre Exportordner.
 
 
 
 ```bash
-python -m pytest tests -v
-TRIAGE_LIVE_TESTS=1 python -m pytest tests -v -rx
+just tests
+just live-tests
+just all-tests
+just check-all
 ```
+
+Alle Entwicklungsbefehle: [Entwicklungsinfrastruktur](scripts/README.md).
 
 
 ---
@@ -182,619 +238,33 @@ TRIAGE_LIVE_TESTS=1 python -m pytest tests -v -rx
 | `--all` | `-a` | Führt alle Prüfbereiche aus. |
 | `--verbose` | `-v` | Sammelt weitere Details für die gewählten Prüfbereiche. |
 | `--sudo` | `-su` | Erlaubt nach Bestätigung mit `YES` zusätzliche privilegierte Prüfungen. |
+| `--config` | `-cc` | Prüft die Konfiguration und zeigt die Pfade an. |
 | `--output OPTION [OPTION …]` | `-o` | Gibt die gewählten Berichte im Terminal aus. |
-| `--export OPTION [OPTION …]` | `-e` | Speichert die gewählten Berichte im Verzeichnis `reports/`. |
+| `--export OPTION [OPTION …]` | `-e` | Speichert die gewählten Berichte im konfigurierten Reportverzeichnis. |
 
 ---
 <a name="ausgabe-export"></a>
 
 #### Ausgabe und Export
 
-| Format | Inhalt | Exportordner |
+| Format | Inhalt | Unterordner im Reportverzeichnis |
 | --- | --- | --- |
-| `json` | Geparste Daten und Fehler als getrennte JSON-Berichte. | `reports/json/` |
-| `raw-txt` | Unverarbeitete Befehlsausgaben des RAW-Profils als Text. | `reports/txt/` |
-| `raw-structured` | Unverarbeitete Befehlsausgaben des STRUCTURED-Profils als Text. | `reports/txt/` |
+| `json` | Geparste Daten und Fehler als getrennte JSON-Berichte. | `json/` |
+| `raw-txt` | Unverarbeitete Befehlsausgaben des RAW-Profils als Text. | `txt/` |
+| `raw-structured` | Unverarbeitete Befehlsausgaben des STRUCTURED-Profils als Text. | `txt/` |
 
 <a name="beispielaufrufe"></a>
 
 #### Beispielaufrufe
 
 ```bash
-python3 triage.py --help
-python3 triage.py --status --output json --export json
-python3 triage.py --network --listeners --output raw-structured --export json raw-txt
+triage --help
+triage --config
+triage --status --output json --export json
+triage --network --listeners --output raw-structured --export json raw-txt
+triage --all --output raw-txt
 ```
 ---
-# Projektkontext
-
----
-
-<a name="struktur"></a>
-
-## Struktur
-
----
-
-```text
-linux-security-triage/
-├── datastructures/
-│   ├── bytes.py
-│   ├── commands.py
-│   ├── dictionaries.py
-│   ├── enums.py
-│   └── models.py
-├── helper/
-│   ├── controller_helper.py
-│   └── parser_helper.py
-├── logic/
-│   ├── collector.py
-│   ├── controller.py
-│   └── formatter_controller.py
-├── formatter/
-│   ├── base_formatter.py
-│   ├── json_formatter.py
-│   └── raw_formatter.py
-├── parser/
-│   └── parser.py
-├── tests/
-│   ├── fixtures/
-│   │   ├── listeners.json
-│   │   ├── logs-sudo.json
-│   │   ├── logs.json
-│   │   ├── packages.json
-│   │   ├── processes.json
-│   │   ├── scheduled.json
-│   │   ├── security-sudo.json
-│   │   ├── security.json
-│   │   ├── services.json
-│   │   ├── users-sudo.json
-│   │   └── users.json
-│   ├── __init__.py
-│   ├── conftest.py
-│   ├── test_categories.py
-│   ├── test_cli.py
-│   ├── test_compat.py
-│   ├── test_formatter.py
-│   ├── test_live.py
-│   ├── test_results.py
-│   └── test_status.py
-├── .gitignore
-├── LICENSE
-├── README.md
-└── triage.py
-```
-
----
-
-<a name="datenfluss"></a>
-
-## Datenfluss
-
----
-
-```mermaid
-flowchart TD
-    MAIN["triage.py<br/>main()"] --> CONTROL["Controller<br/>Argumente prüfen<br/>sudo bei Bedarf bestätigen"]
-    CONTROL --> COLLECT["Collector<br/>Einzelne Kategorien oder alle Kategorien<br/>RAW und STRUCTURED erfassen"]
-    COMMANDS["dictionaries.py<br/>COMMANDS nach Profil Kategorie und Modus"] --> COLLECT
-    COLLECT --> CACHE{"Befehl mit denselben Argumenten im Cache"}
-    CACHE -->|Treffer| COMMAND["CommandResult"]
-    CACHE -->|Kein Treffer| EXECUTE["Linux-Befehl mit Timeout ausführen<br/>CommandResult zwischenspeichern"]
-    EXECUTE --> COMMAND
-    COMMAND --> COLLECTION["CollectionResult je Kategorie und Profil"]
-    COLLECTION --> REPORT["ReportResult<br/>raw und structured<br/>Metadaten und Zeitstempel"]
-
-    REPORT -->|structured| PARSER["TriageParser<br/>Schlüssel über helper/parser_helper.py ermitteln<br/>Parser über get_parsing_methods() auswählen"]
-    PARSER --> PARSED["ParsedReportResult<br/>data issues und statuses"]
-    REPORT -->|"raw und structured"| FORMAT["FormatterController<br/>Formate aus --output und --export zusammenführen<br/>Berichtstypen über CLI_MAPPING zuordnen"]
-    PARSED -->|"data und issues"| FORMAT
-    FORMAT -->|raw-txt und raw-structured| TXT["RawFormatter<br/>raw oder structured als Text"]
-    FORMAT -->|json| JSON["JsonFormatter<br/>data und issues separat als JSON"]
-    TXT --> BODY["Formatierter Bericht"]
-    JSON --> BODY
-    BODY -->|--output| TERMINAL["Bericht im Terminal anzeigen"]
-    BODY -->|--export| EXPORT["UTF-8-Datei unter reports/txt oder reports/json schreiben"]
-    EXPORT --> SUMMARY["ExportResult<br/>Dateipfade und Schreibfehler im Terminal zusammenfassen"]
-
-    REPORT --> COLLECT_STATUS["evaluate_collection()<br/>Status der Erfassung"]
-    PARSED --> PARSE_STATUS["evaluate_parsing()<br/>Status des Parsings"]
-    TERMINAL --> FORMAT_STATUS["Status der Ausgabe und des Exports"]
-    SUMMARY --> FORMAT_STATUS
-    FORMAT -->|Keine Ausgabeoption| FORMAT_STATUS
-    COLLECT_STATUS --> EXIT["evaluate_exitcode()<br/>Höchsten zugeordneten Exitcode verwenden<br/>0 Erfolg oder leer<br/>1 Teilerfolg<br/>3 Fehler"]
-    PARSE_STATUS --> EXIT
-    FORMAT_STATUS --> EXIT
-    EXIT --> RETURN["sys.exit()"]
-```
----
-<a name="klassendiagramme"></a>
-
-## UML-Klassendiagramme
----
-
-
-<a name="uml-gesamtuebersicht"></a>
-
-### Gesamtübersicht
----
-```mermaid
-classDiagram
-    direction TB
-
-    class Controller {
-        +Collector collector
-        +TriageParser parser
-        +FormatterController formatter
-        +run_collector() ReportResult
-        +run() int
-    }
-
-    class Collector {
-        +dict executed_commands
-        +collect(category, profile) CollectionResult
-    }
-
-    class TriageParser {
-        +set_result(result)
-        +parse() ParsedReportResult
-    }
-
-    class FormatterController {
-        +init(collection_results, parsed_results, output, export_arguments)
-        +format() ProcessingStatus
-    }
-
-    class Formatter {
-        <<abstract>>
-        +run(typ) str?
-        +print_output(data, typ)
-        +create_file(data, typ) Path?
-    }
-
-    class RawFormatter {
-        +format_data(data) str
-    }
-
-    class JsonFormatter {
-        +format_data(data) str
-    }
-
-    class ReportResult {
-        +SystemMetaData metadata
-        +str timestamp
-        +list~CollectionResult~ raw
-        +list~CollectionResult~ structured
-    }
-
-    class ParsedReportResult {
-        +SystemMetaData metadata
-        +str timestamp
-        +dict data
-        +dict issues
-        +list~ParsingStatus~ statuses
-    }
-
-    class SystemMetaData {
-        +str username
-        +str hostname
-        +str path
-    }
-
-    class ParsingResult {
-        +data
-        +ParsingStatus status
-    }
-
-    class CollectionResult {
-        +Categories category
-        +str title
-        +list~CommandResult~ results
-    }
-
-    class CommandResult {
-        +list~str~ command
-        +int timeout
-        +CommandStatus status
-        +int? returncode
-        +str error
-        +bytes stderr
-        +bytes stdout
-    }
-
-    class ExportResult {
-        +list filenames
-        +list~tuple~ errors
-    }
-
-    Controller *-- "1" Collector : collector
-    Controller *-- "1" TriageParser : parser
-    Controller *-- "1" FormatterController : formatter
-    Controller ..> ReportResult : erstellt
-    Collector ..> CollectionResult : erstellt
-    ReportResult --> SystemMetaData : metadata
-    ReportResult o-- "0..*" CollectionResult : raw und structured
-    CollectionResult "0..*" o-- "0..*" CommandResult : results
-    TriageParser --> "0..1" ReportResult : results
-    TriageParser --> "0..1" ParsedReportResult : report
-    TriageParser ..> ParsingResult : verarbeitet
-    ParsedReportResult --> SystemMetaData : metadata
-    FormatterController *-- "1" RawFormatter : formatter_raw
-    FormatterController *-- "1" JsonFormatter : formatter_json
-    Formatter <|-- RawFormatter
-    Formatter <|-- JsonFormatter
-    RawFormatter --> "0..1" ReportResult : result
-    JsonFormatter --> "0..1" ParsedReportResult : result
-    FormatterController ..> ExportResult : erstellt
-```
-
----
-<a name="uml-datenerfassung"></a>
-
-### Datenerfassung
----
-```mermaid
-classDiagram
-    direction TB
-
-    class Controller {
-        +Namespace args
-        +Categories categories
-        +Collector collector
-        +init()
-        +check_args()
-        +check_sudo()
-        +get_timestamp() str
-        +run_collector() ReportResult
-    }
-
-    class Collector {
-        +bool verbose
-        +bool sudo
-        +int timeout
-        +dict env
-        +dict executed_commands
-        +collect(category, profile) CollectionResult
-        +collect_all(profile) list~CollectionResult~
-        +get_metadata() SystemMetaData
-        +run_collection(head, commands, category) CollectionResult
-        +check_executed(command) CommandResult?
-        +safe_results(command, collection)
-        +execute_command(command) CommandResult
-        +get_command_status(result) CommandStatus
-        +get_timeout(command) int
-        +get_command_locale() str
-        +try_to_set_global_language() dict
-        +check_cron_succes(result) bool
-        +log_command_error(result)
-    }
-
-    class ReportResult {
-        +SystemMetaData metadata
-        +str timestamp
-        +list~CollectionResult~ raw
-        +list~CollectionResult~ structured
-    }
-
-    class SystemMetaData {
-        +str username
-        +str hostname
-        +str path
-    }
-
-    class CollectionResult {
-        +Categories category
-        +str title
-        +list~CommandResult~ results
-    }
-
-    class CommandResult {
-        +list~str~ command
-        +int timeout
-        +CommandStatus status
-        +int? returncode
-        +str error
-        +bytes stderr
-        +bytes stdout
-    }
-
-    class Categories {
-        <<enumeration>>
-        STATUS
-        NETWORK
-        LISTENERS
-        USERS
-        PROCESSES
-        SERVICES
-        SCHEDULED
-        SECURITY
-        PACKAGES
-        LOGS
-    }
-
-    class CommandStatus {
-        <<enumeration>>
-        SUCCESS
-        UNAVAILABLE
-        DENIED
-        TIMEOUT
-        FAILED
-    }
-
-    Controller *-- "1" Collector : collector
-    Controller ..> ReportResult : erstellt
-    Collector ..> SystemMetaData : ermittelt
-    Collector ..> CollectionResult : erstellt
-    Collector o-- "0..*" CommandResult : executed_commands
-    ReportResult --> SystemMetaData : metadata
-    ReportResult o-- "0..*" CollectionResult : raw und structured
-    CollectionResult "0..*" o-- "0..*" CommandResult : results
-    CollectionResult --> Categories : category
-    CommandResult --> CommandStatus : status
-```
-
----
-<a name="uml-datenverarbeitung"></a>
-
-### Datenverarbeitung
----
-```mermaid
-classDiagram
-    direction TB
-
-    class ReportResult {
-        +SystemMetaData metadata
-        +str timestamp
-        +list~CollectionResult~ structured
-    }
-
-    class CollectionResult {
-        +Categories category
-        +str title
-        +list~CommandResult~ results
-    }
-
-    class CommandResult {
-        +list~str~ command
-        +CommandStatus status
-        +bytes stdout
-    }
-
-    class TriageParser {
-        +ReportResult? results
-        +dict parsing_methods
-        +ParsedReportResult? report
-        +set_result(result)
-        +parse() ParsedReportResult
-        +parse_collection(results)
-        +parse_records(records, convert, context) ParsingResult
-        +get_parsing_result(data, malformed) ParsingResult
-        +add_data(category, key, result)
-        +add_issue(category, key, result, parsing_status)
-    }
-
-    class ParsingResult {
-        +data
-        +ParsingStatus status
-    }
-
-    class ParsedReportResult {
-        +SystemMetaData metadata
-        +str timestamp
-        +dict data
-        +dict issues
-        +list~ParsingStatus~ statuses
-    }
-
-    class SystemMetaData {
-        +str username
-        +str hostname
-        +str path
-    }
-
-    class ParsingStatus {
-        <<enumeration>>
-        SUCCESS
-        PARTIAL
-        INVALID
-        UNSUPPORTED
-    }
-
-    class ReportField {
-        <<enumeration>>
-        COMMAND_STATUS
-        PARSING_STATUS
-    }
-
-    TriageParser --> "0..1" ReportResult : results
-    TriageParser --> "0..1" ParsedReportResult : report
-    ReportResult o-- "0..*" CollectionResult : structured
-    CollectionResult "0..*" o-- "0..*" CommandResult : results
-    TriageParser ..> ParsingResult : verarbeitet
-    ReportResult --> SystemMetaData : metadata
-    ParsedReportResult --> SystemMetaData : metadata
-    ParsingResult --> ParsingStatus : status
-    ParsedReportResult --> "0..*" ParsingStatus : statuses
-    ParsedReportResult ..> ReportField : Schlüssel für issues
-```
-
----
-<a name="uml-ausgabe-export"></a>
-
-### Ausgabe und Export
----
-```mermaid
-classDiagram
-    direction TB
-
-    class FormatterController {
-        +RawFormatter formatter_raw
-        +JsonFormatter formatter_json
-        +list~OutputType~ output_arguments
-        +list~OutputType~ export_arguments
-        +init(collection_results, parsed_results, output, export_arguments)
-        +get_output_and_export_arguments() list
-        +format() ProcessingStatus
-    }
-
-    class Formatter {
-        <<abstract>>
-        +result
-        +str format
-        +Path report_path
-        +list~FormattingStatus~ statuses
-        +set_result(result)
-        +set_format() str
-        +format_data(data) str
-        +run(typ) str?
-        +print_output(data, typ)
-        +set_path() Path
-        +create_out_directory()
-        +create_file(data, typ) Path?
-    }
-
-    class RawFormatter {
-        +get_commandline(result) str?
-        +set_format() str
-        +format_data(data) str
-    }
-
-    class JsonFormatter {
-        +set_format() str
-        +format_data(data) str
-    }
-
-    class ExportResult {
-        +list filenames
-        +list~tuple~ errors
-    }
-
-    class ReportResult {
-        +list~CollectionResult~ raw
-        +list~CollectionResult~ structured
-    }
-
-    class ParsedReportResult {
-        +dict data
-        +dict issues
-    }
-
-    class OutputType {
-        <<enumeration>>
-        JSON
-        RAW_TXT
-        RAW_STRUCTURED
-    }
-
-    class ReportType {
-        <<enumeration>>
-        DATA
-        ISSUES
-        RAW
-        STRUCTURED
-    }
-
-    class FormattingStatus {
-        <<enumeration>>
-        SUCCESS
-        FAILED
-        EMPTY
-    }
-
-    FormatterController *-- "1" RawFormatter : formatter_raw
-    FormatterController *-- "1" JsonFormatter : formatter_json
-    Formatter <|-- RawFormatter
-    Formatter <|-- JsonFormatter
-    RawFormatter --> "0..1" ReportResult : result
-    JsonFormatter --> "0..1" ParsedReportResult : result
-    FormatterController ..> ExportResult : erstellt
-    FormatterController --> "0..*" OutputType : Ausgabeoptionen
-    FormatterController ..> ReportType : CLI_MAPPING
-    Formatter --> "0..*" FormattingStatus : statuses
-    ExportResult ..> OutputType : errors
-    ExportResult ..> ReportType : errors
-```
-
----
-<a name="uml-status-exitcodes"></a>
-
-### Status und Exitcodes
----
-```mermaid
-classDiagram
-    direction TB
-
-    class Controller {
-        +run() int
-    }
-
-    class FormatterController {
-        +format() ProcessingStatus
-    }
-
-    class CommandResult {
-        +CommandStatus status
-    }
-
-    class ParsedReportResult {
-        +list~ParsingStatus~ statuses
-    }
-
-    class Formatter {
-        <<abstract>>
-        +list~FormattingStatus~ statuses
-    }
-
-    class CommandStatus {
-        <<enumeration>>
-        SUCCESS
-        UNAVAILABLE
-        DENIED
-        TIMEOUT
-        FAILED
-    }
-
-    class ParsingStatus {
-        <<enumeration>>
-        SUCCESS
-        PARTIAL
-        INVALID
-        UNSUPPORTED
-    }
-
-    class FormattingStatus {
-        <<enumeration>>
-        SUCCESS
-        FAILED
-        EMPTY
-    }
-
-    class ProcessingStatus {
-        <<enumeration>>
-        SUCCESS
-        PARTIAL
-        FAILED
-        EMPTY
-    }
-
-    class ExitCode {
-        <<enumeration>>
-        SUCCESS = 0
-        PARTIAL = 1
-        INVALID_ARGUMENTS = 2
-        FAILED = 3
-    }
-
-    Controller *-- "1" FormatterController : formatter
-    CommandResult --> CommandStatus : status
-    ParsedReportResult --> "0..*" ParsingStatus : statuses
-    Formatter --> "0..*" FormattingStatus : statuses
-    FormatterController ..> FormattingStatus : wertet aus
-    FormatterController ..> ProcessingStatus : liefert
-    Controller ..> ProcessingStatus : wertet aus
-    Controller ..> ExitCode : EXITCODE_MAPPING
-```
-
 
 ---
 
@@ -813,6 +283,287 @@ Der vollständige Lizenztext steht in [LICENSE](LICENSE).
 
 [![GitHub](https://img.shields.io/badge/GitHub-24292f?style=for-the-badge)](https://github.com/p-keminer/linux-security-triage)
 [![GitLab](https://img.shields.io/badge/GitLab-24292f?style=for-the-badge)](https://gitlab.thga.de/philip.keminer/linux-security-triage)
-[![⬆_Nach_oben](https://img.shields.io/badge/⬆_Nach_Oben-24292f?style=for-the-badge)](#top)
+[![⬆_Nach_oben](https://img.shields.io/badge/⬆_Nach_Oben-24292f?style=for-the-badge)](#linux-security-triage)
+
+</div>
+
+---
+
+<a id="english"></a>
+
+<div align="center">
+
+# Linux Security Triage
+
+---
+
+Linux Security Triage collects system, network and security information from a Linux system in raw and structured form. It parses the results and supports export as .json or .txt files.
+
+Direct output through the corresponding streams is also available. Linux Security Triage tracks the status of each processing step, evaluates it and passes the resulting exit code to the operating system.
+
+The project is under development. Audits, summary reports, loading past reports and baseline learning are outside the current scope.
+
+
+
+
+
+
+
+[![Getting started](https://img.shields.io/badge/Getting_started-24292f?style=for-the-badge)](#getting-started)
+[![Clone](https://img.shields.io/badge/Clone-24292f?style=for-the-badge)](#clone-the-repository)
+[![Configuration](https://img.shields.io/badge/Configuration-24292f?style=for-the-badge)](#configuration)
+[![Usage](https://img.shields.io/badge/Usage-24292f?style=for-the-badge)](#usage)
+[![Development](https://img.shields.io/badge/Development-24292f?style=for-the-badge)](scripts/README.md)
+[![Documentation](https://img.shields.io/badge/Documentation-24292f?style=for-the-badge)](docs/README.md)
+[![Structure](https://img.shields.io/badge/Structure-24292f?style=for-the-badge)](docs/architecture/structure.md)
+[![Data flow](https://img.shields.io/badge/Data_flow-24292f?style=for-the-badge)](docs/architecture/data-flow.md)
+[![Class diagrams](https://img.shields.io/badge/Class_diagrams-24292f?style=for-the-badge)](docs/architecture/README.md)
+
+---
+
+
+**As of 27 December 2026** - Work in progress
+> **Next step: set up Linux test environments and CI/CD**
+ </div>
+
+---
+
+<a id="en-getting-started"></a>
+
+## Getting started
+
+---
+
+<a id="en-requirements"></a>
+
+### Requirements
+
+#### Runtime requirements
+
+| Requirement | Purpose |
+| --- | --- |
+| Linux or WSL2 | The Collector uses Linux tools. Services, sessions and the journal depend on the system configuration |
+| Python 3.10 or later | Tested with Python 3.10, 3.11 and 3.12 on Ubuntu 24.04 in WSL2. The package requires `tomli` on Python 3.10 |
+| Linux system tools | Required commands depend on the selected categories and options |
+
+#### Development requirements
+
+| Requirement | Purpose |
+| --- | --- |
+| Git | Clone the repository |
+| Bash, uv and uvx | Manage development environments and tools |
+| Python 3.10, 3.11 and 3.12 | Compatibility checks |
+
+Further requirements: [Development infrastructure](scripts/README.md).
+
+---
+#### Tools
+| Category | Key system tools |
+| --- | --- |
+| System status and processes | `free`, `df`, `lsblk`, `hostnamectl`, `timedatectl`, `ps` |
+| Network and sockets | `ip` and `ss`, from `iproute2` for example |
+| Users and sessions | `id`, `who`, `w`, `last`, plus `loginctl` and `getent` depending on the mode |
+| Services and logs | `systemctl`, `systemd-analyze`, `systemd-delta` and `journalctl` |
+| Scheduled tasks | `systemctl`, `crontab`, `run-parts` and `find` |
+| Security | `sysctl`, `aa-status`, `getenforce`, plus `getfacl`, `getcap`, `nft`, `ufw`, `sshd` and `fail2ban-client` depending on the mode |
+| Packages | `apt`, `apt-cache`, `dpkg`, `dpkg-query` and `snap` on systems with Snap installed |
+
+>[!TIP]
+>Missing or inaccessible tools and sources appear in the report. The full command lists are in [datastructures/commands.py](src/linux_security_triage/datastructures/commands.py).
+
+---
+
+<a id="en-clone-repository"></a>
+
+### Clone the repository
+
+#### GitHub
+
+```bash
+git clone https://github.com/p-keminer/linux-security-triage.git
+cd linux-security-triage
+```
+
+#### THGA GitLab
+
+```bash
+git clone https://gitlab.thga.de/philip.keminer/linux-security-triage.git
+cd linux-security-triage
+```
+---
+<a id="en-install-package"></a>
+
+### Install the package
+
+For use without development tools:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+For use with development tools:
+
+```bash
+source scripts/development/shell-integration.sh
+setup-venvs
+just --list
+```
+
+---
+
+<a id="en-configuration"></a>
+
+### Configuration
+
+The paths are set in [config.toml](src/linux_security_triage/config.toml). `reports` and `logs` are required. Paths must be absolute after `~` is expanded.
+
+| Entry | Default path | Purpose |
+| --- | --- | --- |
+| `reports` | `~/.local/share/linux-security-triage/reports` | JSON and TXT exports |
+| `logs` | `~/.local/state/linux-security-triage/logs` | Log files per run |
+
+```bash
+triage --config
+```
+
+The command validates and displays the paths in read-only mode. Regular runs create log files. Exports create report files.
+
+---
+
+<a id="en-set-file-permissions"></a>
+
+#### Set file permissions
+
+```bash
+chmod 0700 .
+chmod 0600 src/linux_security_triage/triage.py
+```
+
+| Newly created | Mode | Permissions for owner, group and others |
+| --- | --- | --- |
+| Report and log directories and `json/` and `txt/` subdirectories | `0700` | Owner-only read, write and traverse |
+| Exported JSON and TXT files and log files | `0600` | Owner-only read and write |
+
+
+The automatic permissions apply at creation.
+
+---
+<a id="en-check-file-permissions"></a>
+
+#### Check file permissions
+
+| Item | Mode | Reason |
+| --- | --- | --- |
+| Project directory | `0700` | Protect the directory |
+| Report and log directories | `0700` | Protect output |
+| Report and log files | `0600` | Sensitive system information |
+| `src/linux_security_triage/triage.py` | `0600` | Run through Python |
+
+```bash
+stat -c '%a %U:%G %n' . src/linux_security_triage/triage.py
+find "$HOME/.local/share/linux-security-triage/reports" \
+     "$HOME/.local/state/linux-security-triage/logs" \
+     -maxdepth 2 -exec stat -c '%a %U:%G %n' {} +
+```
+Set the current user as the owner if needed.
+
+```bash
+sudo chown -R "$(id -un):$(id -gn)" .
+```
+
+>[!NOTE]
+>Read access is enough for the program files. Logs and exports need write access to the configured paths or their parent directories.
+
+---
+<a id="en-testing"></a>
+
+#### Testing
+>[!WARNING]
+>Live tests use installed Linux tools for collection and parsing across all ten categories in normal and verbose mode. Both runs use regular user permissions.
+>Standard tests use sample data, simulated system commands and temporary export directories.
+
+
+
+```bash
+just tests
+just live-tests
+just all-tests
+just check-all
+```
+
+All development commands: [Development infrastructure](scripts/README.md).
+
+
+---
+
+<a id="en-usage"></a>
+
+### Usage
+
+
+| Option | Short option | Description |
+| --- | --- | --- |
+| `--help` | `-h` | Shows command-line help. |
+| `--status` | `-s` | Collects system status, uptime, memory and disk information. |
+| `--network` | `-n` | Collects interfaces, IP addresses and routes. |
+| `--listeners` | `-l` | Collects listening sockets and, with `--verbose`, established connections. |
+| `--users` | `-u` | Collects sessions and login history. |
+| `--processes` | `-p` | Collects running processes. |
+| `--services` | `-sv` | Collects information about system services. |
+| `--scheduled` | `-sd` | Collects systemd timers and cron jobs. |
+| `--security` | `-sc` | Collects selected security settings. |
+| `--packages` | `-pk` | Collects package information and available updates. |
+| `--logs` | `-lg` | Collects system and security logs. |
+| `--all` | `-a` | Runs all checks. |
+| `--verbose` | `-v` | Collects more details for the selected categories. |
+| `--sudo` | `-su` | Allows additional privileged checks after confirmation with `YES`. |
+| `--config` | `-cc` | Validates the configuration and displays the paths. |
+| `--output OPTION [OPTION …]` | `-o` | Displays the selected reports in the terminal. |
+| `--export OPTION [OPTION …]` | `-e` | Saves the selected reports in the configured report directory. |
+
+---
+<a id="en-output-export"></a>
+
+#### Output and export
+
+| Format | Contents | Subdirectory of the report directory |
+| --- | --- | --- |
+| `json` | Parsed data and errors as separate JSON reports. | `json/` |
+| `raw-txt` | Raw command output from the RAW profile as text. | `txt/` |
+| `raw-structured` | Raw command output from the STRUCTURED profile as text. | `txt/` |
+
+<a id="en-example-commands"></a>
+
+#### Example commands
+
+```bash
+triage --help
+triage --config
+triage --status --output json --export json
+triage --network --listeners --output raw-structured --export json raw-txt
+triage --all --output raw-txt
+```
+---
+
+---
+
+<a id="en-license"></a>
+
+## License
+
+Copyright (C) 2026 p-keminer
+
+Linux Security Triage is licensed exclusively under version 3 of the GNU General Public License (`GPL-3.0-only`).
+The full license text is in [LICENSE](LICENSE).
+
+---
+
+<div align="center">
+
+[![GitHub](https://img.shields.io/badge/GitHub-24292f?style=for-the-badge)](https://github.com/p-keminer/linux-security-triage)
+[![GitLab](https://img.shields.io/badge/GitLab-24292f?style=for-the-badge)](https://gitlab.thga.de/philip.keminer/linux-security-triage)
+[![Back to top](https://img.shields.io/badge/⬆_Back_to_top-24292f?style=for-the-badge)](#linux-security-triage)
 
 </div>
