@@ -22,6 +22,7 @@ dist-tmp/
 /validation/
 
 # reports
+/exports/
 reports/**/*.json
 reports/**/*.txt
 *.log

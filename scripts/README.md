@@ -41,16 +41,23 @@ Diese Dokumentation beschreibt die Entwicklungsbefehle für Linux Security Triag
 >[!NOTE]
 > Die Beispiele starten im Projektstammtverzeichnis. Aus anderen Verzeichnissen den vollständigen Skriptpfad angeben.
 >
-> `shell-integrations.sh` `activate.sh` und `deactivate.sh` müssen mit `source` ausgeführt werden.
+> `init_requirements.sh`, `shell-integration.sh`, `activate.sh` und `deactivate.sh` müssen mit `source` ausgeführt werden.
 >
->Für das Aktivieren von Venvs bietet `shell-integrations.sh` Funktionen zum gezielten Aktivieren und Deaktivieren der Virtuellen Umgebungen an.
+>Für das Aktivieren von Venvs bietet `shell-integration.sh` Funktionen zum gezielten Aktivieren, Deaktivieren und zum leichten Setup der benötigten virtuellen Umgebungen an.
 
 ---
 ### Vorraussetzungen
 
->Linux mit Bash, Git, uv und uvx (Version gemäß `pyproject.toml`) sowie lokal verfügbaren Python-Versionen 3.10, 3.11 und 3.12. Python-Interpreter werden nicht automatisch heruntergeladen.
->
->Für Build, Validierung, Paketprüfung und Setup werden übliche Systemwerkzeuge aus util-linux und GNU Coreutils vorrausgesetzt.
+> Linux mit Git, `curl`, `apt` auf Debian und Ubuntu bzw. `dnf` auf Rocky.
+
+```bash
+source scripts/development/init_requirements.sh
+setup-venv
+```
+
+Das Skript installiert uv und bindet ihr Verzeichnis in `PATH` ein. Es prüft die drei unterstützten Python-Versionen, installiert fehlende nach und lädt `shell-integration.sh` in die aktuelle Shell.
+
+> Für Build, Validierung, Paketprüfung und Setup werden übliche Systemwerkzeuge aus util-linux und GNU Coreutils vorrausgesetzt.
 >
 >Darüber hinaus wird Internetzugriff für Paketindizes und Hook-Repositories benötigt.
 
@@ -282,15 +289,21 @@ This documentation describes the development commands for Linux Security Triage.
 >[!NOTE]
 > Examples start in the project root. Use the full script path from other directories.
 >
-> `shell-integrations.sh`, `activate.sh` and `deactivate.sh` must be executed with `source`.
+> `init_requirements.sh`, `shell-integration.sh`, `activate.sh` and `deactivate.sh` must be executed with `source`.
 >
-> `shell-integrations.sh` provides functions for activating and deactivating specific virtual environments.
+> `shell-integration.sh` provides functions for activating and deactivating specific virtual environments.
 
 ---
 ### Requirements
 
-> Linux with Bash, Git, uv and uvx (version specified in `pyproject.toml`) and locally available Python versions 3.10, 3.11 and 3.12. Python interpreters are not downloaded automatically.
->
+> Linux with Git, `curl`, `apt` on Debian and Ubuntu or `dnf` on Rocky.
+
+```bash
+source scripts/development/init_requirements.sh
+setup-venv
+```
+The script installs uv and adds its installation directory to PATH. It checks the three supported Python versions, installs any missing versions, and sources shell-integration.sh in the current shell.
+
 > Build, validation, package checks and setup require standard system tools from util-linux and GNU Coreutils.
 >
 > Internet access to package indexes and hook repositories is also required.
