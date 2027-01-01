@@ -14,7 +14,7 @@ setup *args:
 
 # Synchronize development environments
 sync:
-    "{{scripts_dir}}/sync.sh" "
+    "{{scripts_dir}}/sync.sh"
 
 # Validate source code and run tests
 validate *args:
