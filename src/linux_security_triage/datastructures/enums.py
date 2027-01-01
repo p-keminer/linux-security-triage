@@ -37,6 +37,10 @@ class ParsingStatus(str, Enum):
 class ReportField(str, Enum):
     COMMAND_STATUS = "command_status"
     PARSING_STATUS = "parsing_status"
+    STDERR = "stderr"
+    ERROR = "error"
+    REASON = "reason"
+    RETURNCODE = "returncode"
 
 
 # COLLECTOR
@@ -48,6 +52,13 @@ class CommandStatus(str, Enum):
     DENIED = "denied"
     TIMEOUT = "timeout"
     FAILED = "failed"
+
+
+class CommandReason(str, Enum):
+    MISSING_EXECUTABLE = "missing_executable"
+    MISSING_FILE = "missing_file"
+    MISSING_UNIT = "missing_unit"
+    ACCESS_DENIED = "access_denied"
 
 
 # CONTROLLER
@@ -128,6 +139,7 @@ class UsersKey(str, Enum):
     IDENTITY = "identity"
     LOGIN_HISTORY = "login_history"
     FAILED_LOGIN_HISTORY = "failed_login_history"
+    FAILED_LOGIN_JOURNAL = "failed_login_journal"
     LOGIN_SESSIONS = "login_sessions"
     SESSION_ACTIVITY = "session_activity"
     LAST_LOGIN = "last_login"
@@ -175,6 +187,7 @@ class SecurityKey(str, Enum):
     FILE_ACLS = "file_acls"
     NFTABLES = "nftables"
     UFW = "ufw"
+    FIREWALLD = "firewalld"
     SSHD = "sshd"
     FAIL2BAN = "fail2ban"
     SUDOERS_VALIDATION = "sudoers_validation"
@@ -192,6 +205,7 @@ class PackagesKey(str, Enum):
 
 class LogsKey(str, Enum):
     AUTHENTICATION_LOG = "authentication_log"
+    AUTHENTICATION_JOURNAL = "authentication_journal"
     BOOT_HISTORY = "boot_history"
     JOURNAL_DISK_USAGE = "journal_disk_usage"
     KERNEL_JOURNAL = "kernel_journal"

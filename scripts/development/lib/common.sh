@@ -2,6 +2,11 @@
 
 TRIAGE_PYTHONS=(310 311 312)
 TRIAGE_DEFAULT_PYTHON=310
+# Used by sync_vms.sh and pull_vm_exports.sh.
+# shellcheck disable=SC2034
+TRIAGE_VM_HOSTS=(ci-debian ci-ubuntu ci-rocky)
+# shellcheck disable=SC2034
+TRIAGE_VM_REPO=linux-security-triage
 
 print_status() {
   local label=$1 color=$2

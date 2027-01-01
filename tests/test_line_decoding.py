@@ -335,6 +335,7 @@ def test_text_reports_keep_readable_lines_and_status(
             key: {
                 "command_status": CommandStatus.SUCCESS,
                 "parsing_status": PARTIAL,
+                "returncode": 0,
             },
         }
     }

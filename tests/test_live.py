@@ -8,6 +8,7 @@ from linux_security_triage.datastructures.dictionaries import COMMANDS
 from linux_security_triage.datastructures.enums import (
     Categories,
     CommandStatus,
+    ParsingStatus,
     ReportField,
 )
 from linux_security_triage.datastructures.models import ReportResult
@@ -35,6 +36,40 @@ def assert_status_data(data):
         )
 
 
+def accepts_live_issue(issue, *, allow_rpm_partial, data):
+    if issue is None:
+        return True
+    assert issue[ReportField.COMMAND_STATUS] == CommandStatus.SUCCESS
+    if issue[ReportField.PARSING_STATUS] == ParsingStatus.SUCCESS:
+        assert issue[ReportField.STDERR]
+        return True
+    return (
+        allow_rpm_partial
+        and issue[ReportField.PARSING_STATUS] == ParsingStatus.PARTIAL
+        and any(
+            row["status"] in ("denied", "incomplete") for row in (data or [])
+        )
+    )
+
+
+def assert_native_json(category, results, data, get_key):
+    for result in results:
+        key = get_key(result.command)
+        native_status = category == Categories.STATUS and key in {
+            "hostname",
+            "block_devices",
+            "cpu",
+            "mounts",
+        }
+        native_network = (
+            category == Categories.NETWORK and result.command[0] == "ip"
+        )
+        if result.status == CommandStatus.SUCCESS and (
+            native_status or native_network
+        ):
+            assert data[key] == json.loads(result.stdout)
+
+
 @pytest.mark.parametrize("verbose", [False, True], ids=["normal", "verbose"])
 @pytest.mark.parametrize(
     "category, sample_key, data_type",
@@ -56,12 +91,18 @@ def test_live_category_preserves_data_and_source_failures(
     category, sample_key, data_type, verbose
 ):
     mode = "verbose" if verbose else "normal"
-    commands = COMMANDS["structured"][category][mode]
+    collector = Collector()
+    rocky_packages = (
+        category == Categories.PACKAGES and collector.metadata.os_id == "rocky"
+    )
+    profile_category = "packages_rocky" if rocky_packages else category
+    commands = COMMANDS["structured"][profile_category][mode]
     assert all(command[0] != "sudo" for command in commands)
 
-    collector = Collector()
     collector.init(verbose=verbose, sudo=False)
     collected = collector.collect(category, "structured")
+    assert len(collected.results) == len(commands)
+    assert all(row.command[0] != "sudo" for row in collected.results)
     report = ReportResult(collector.get_metadata(), "", structured=[collected])
     parsed = TriageParser(report).parse()
     data = parsed.data.get(category, {})
@@ -73,10 +114,14 @@ def test_live_category_preserves_data_and_source_failures(
         key = get_key(result.command)
         assert key is not None, result.command[0]
         if result.status == CommandStatus.SUCCESS:
-            if key in issues or key not in data:
-                parse_failures.append(
-                    (key, result.command[0], issues.get(key))
-                )
+            issue = issues.get(key)
+            if key not in data or not accepts_live_issue(
+                issue,
+                allow_rpm_partial=rocky_packages
+                and key == "package_verification",
+                data=data.get(key),
+            ):
+                parse_failures.append((key, result.command[0], issue))
         else:
             assert issues[key][ReportField.COMMAND_STATUS] == result.status
             if not result.stdout.strip():
@@ -86,6 +131,18 @@ def test_live_category_preserves_data_and_source_failures(
     assert not parse_failures, (
         f"Successful commands with unusable or partially parsed output: {parse_failures}"
     )
+    if rocky_packages:
+        assert isinstance(data["upgrades"], list)
+        assert isinstance(data["package_audit"], list)
+        assert isinstance(data["package_policy"]["sources"], list)
+        if verbose:
+            assert data["installed_packages"]
+            assert all(
+                row["package"] and row["version"]
+                for row in data["installed_packages"]
+            )
+            assert isinstance(data["package_verification"], list)
+
     if not data:
         unavailable = ", ".join(
             f"{row.command[0]} ({row.status.value})"
@@ -101,21 +158,7 @@ def test_live_category_preserves_data_and_source_failures(
     if category == Categories.STATUS:
         assert_status_data(data)
 
-    for result in collected.results:
-        key = get_key(result.command)
-        native_status = category == Categories.STATUS and key in {
-            "hostname",
-            "block_devices",
-            "cpu",
-            "mounts",
-        }
-        native_network = (
-            category == Categories.NETWORK and result.command[0] == "ip"
-        )
-        if result.status == CommandStatus.SUCCESS and (
-            native_status or native_network
-        ):
-            assert data[key] == json.loads(result.stdout)
+    assert_native_json(category, collected.results, data, get_key)
 
 
 def test_live_child_uses_the_collector_locale(monkeypatch):

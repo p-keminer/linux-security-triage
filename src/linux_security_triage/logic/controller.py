@@ -42,8 +42,8 @@ class Controller:
         self.categories = Categories
         self.logger = logging.getLogger(__name__)
 
-        self.init()
         self.collector = Collector()
+        self.init()
         self.formatter = FormatterController()
         self.parser = TriageParser()
 
@@ -194,9 +194,15 @@ class Controller:
             or (self.args.all and self.args.verbose)
             or (self.args.security and self.args.verbose)
             or (self.args.logs and self.args.verbose)
+            or (self.args.listeners and self.args.verbose)
+            or (
+                self.args.packages
+                and self.args.verbose
+                and self.collector.metadata.os_id == "rocky"
+            )
         ):
             print(
-                "--sudo is only supported with verbose user, security, log, or --all checks.",
+                "--sudo is only supported with verbose user, security, log, listener, Rocky package, or --all checks.",
                 file=sys.stderr,
             )
             sys.exit(ExitCode.INVALID_ARGUMENTS)
@@ -265,7 +271,7 @@ class Controller:
     def run_collector(self) -> ReportResult:
 
         result = ReportResult(
-            timestamp=self.timestamp, metadata=self.collector.get_metadata()
+            timestamp=self.timestamp, metadata=self.collector.metadata
         )
 
         self.collector.executed_commands.clear()

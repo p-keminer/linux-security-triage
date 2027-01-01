@@ -21,7 +21,10 @@ dist-tmp/
 *.egg-info/
 /validation/
 
+/.triage-sync-files*
+
 # reports
+/exports/
 reports/**/*.json
 reports/**/*.txt
 *.log

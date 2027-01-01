@@ -435,14 +435,25 @@ def test_status_failed_commands_and_unknowns(parser):
         "time_settings": {"NTP": "yes"},
     }
     assert report.issues["status"] == {
-        "memory": {"command_status": "failed", "parsing_status": "success"},
+        "memory": {
+            "command_status": "failed",
+            "parsing_status": "success",
+            "returncode": 1,
+        },
         "disk_usage": {
             "command_status": "timeout",
             "parsing_status": "success",
+            "error": "timeout",
         },
         "time_settings": {
             "command_status": "failed",
             "parsing_status": "success",
+            "returncode": 1,
+        },
+        "unknown": {
+            "command_status": "success",
+            "parsing_status": "unsupported",
+            "returncode": 0,
         },
     }
     assert collection == before
@@ -523,10 +534,12 @@ def test_network_regression_fixtures():
         "ipv4_routes": {
             "command_status": "failed",
             "parsing_status": "success",
+            "returncode": 1,
         },
         "ipv6_routes": {
             "command_status": "success",
             "parsing_status": "invalid",
+            "returncode": 0,
         },
     }
     assert report.data["network"] == {

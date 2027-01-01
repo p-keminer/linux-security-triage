@@ -3,6 +3,7 @@ from pathlib import Path
 
 from linux_security_triage.datastructures.enums import (
     Categories,
+    CommandReason,
     CommandStatus,
     ConfigStatus,
     OutputType,
@@ -41,6 +42,7 @@ class CommandResult:
     error: str = ""
     stderr: bytes = b""
     stdout: bytes = b""
+    reason: CommandReason | None = None
 
 
 @dataclass
@@ -55,6 +57,8 @@ class SystemMetaData:
     username: str
     hostname: str
     path: str
+    os_id: str = ""
+    os_id_like: list[str] = field(default_factory=list)
 
 
 @dataclass

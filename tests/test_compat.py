@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from linux_security_triage.datastructures.commands import SSH_UNIT_PROBE
 from linux_security_triage.datastructures.dictionaries import COMMANDS
 from linux_security_triage.datastructures.enums import (
     Categories,
@@ -30,6 +31,17 @@ from tests.system_commands import (
 )
 
 # COLLECTOR
+
+
+@pytest.fixture
+def debian_sources(monkeypatch):
+    monkeypatch.setattr(
+        "platform.freedesktop_os_release",
+        lambda: {"ID": "debian", "ID_LIKE": "debian"},
+    )
+    monkeypatch.setattr(
+        Collector, "get_auth_log_path", lambda _: "/var/log/auth.log"
+    )
 
 
 def configured_collector(verbose=False, sudo=False):
@@ -140,7 +152,7 @@ def test_identical_commands_are_cached_across_profiles(
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_collect_all_selects_the_right_commands_in_every_category(
-    system_commands, profile, verbose, sudo, mode
+    system_commands, profile, verbose, sudo, mode, *, debian_sources
 ):
     system_commands.side_effect = lambda command, **options: completed(command)
     collections = configured_collector(verbose=verbose, sudo=sudo).collect_all(
@@ -196,7 +208,7 @@ EXPECTED_RAW_NORMAL = {
     Categories.SECURITY: (
         "aa-status",
         "getenforce",
-        "getent group sudo",
+        "getent group sudo wheel",
         "sysctl kernel.randomize_va_space kernel.kptr_restrict "
         "kernel.dmesg_restrict fs.protected_hardlinks fs.protected_symlinks "
         "net.ipv4.tcp_syncookies net.ipv4.icmp_echo_ignore_broadcasts "
@@ -254,7 +266,7 @@ VERBOSE_RAW_ADDITIONS = {
     ),
     Categories.SECURITY: (
         "stat /etc/passwd /etc/shadow /etc/sudoers",
-        "systemctl status ssh --no-pager",
+        "systemctl status ssh.service --no-pager",
         "systemctl status fail2ban --no-pager",
         "lsmod",
         "getcap -n -r /usr /opt",
@@ -272,7 +284,7 @@ VERBOSE_RAW_ADDITIONS = {
         "journalctl -k -b --no-pager",
         "journalctl --disk-usage",
         "journalctl --list-boots --no-pager",
-        "journalctl -u ssh --no-pager",
+        "journalctl -u ssh.service --no-pager",
         "cat /var/log/auth.log",
     ),
 }
@@ -305,7 +317,7 @@ SUDO_RAW_ADDITIONS = {
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_raw_profiles_cover_expected_commands(
-    system_commands, category, verbose, sudo
+    system_commands, category, verbose, sudo, debian_sources
 ):
     expected = EXPECTED_RAW_NORMAL[category]
     if verbose:
@@ -317,6 +329,19 @@ def test_raw_profiles_cover_expected_commands(
         expected += SUDO_RAW_ADDITIONS.get(category, ())
     if sudo and category == Categories.LOGS:
         expected = tuple(f"sudo {command}" for command in expected)
+    if sudo and category == Categories.LISTENERS:
+        expected = (
+            "sudo ss -tulpne",
+            "ss -s",
+            "sudo ss -tnp state established",
+        )
+    if sudo and category == Categories.SECURITY:
+        expected = tuple(
+            f"sudo {command}"
+            if command in ("aa-status", "ls -la /etc/sudoers.d")
+            else command
+            for command in expected
+        )
 
     system_commands.side_effect = lambda command, **options: completed(command)
     collection = configured_collector(verbose=verbose, sudo=sudo).collect(
@@ -334,7 +359,11 @@ def test_raw_profiles_cover_expected_commands(
         key
         for call in system_commands.call_args_list
         if (key := command_key(call.args[0]))[0] != "locale"
-    ] == executed
+    ] == (
+        [tuple(SSH_UNIT_PROBE)]
+        if any("ssh.service" in argv for argv in actual)
+        else []
+    ) + executed
 
 
 def test_sudo_command_keeps_its_arguments_and_is_only_run_once(
@@ -370,7 +399,9 @@ def test_sudo_command_keeps_its_arguments_and_is_only_run_once(
     assert system_commands.call_args.kwargs["timeout"] == 15
 
 
-def test_sudo_structured_journal_keeps_json_arguments(system_commands):
+def test_sudo_structured_journal_keeps_json_arguments(
+    system_commands, debian_sources
+):
     modes = COMMANDS["structured"][Categories.LOGS]
     boot, warnings = modes["normal"]
     original = [command.copy() for command in modes["verbose_sudo"]]
@@ -632,6 +663,7 @@ def test_truncated_json_records_a_single_parser_failure(
     assert parsed.issues[category][key] == {
         "command_status": CommandStatus.SUCCESS,
         "parsing_status": ParsingStatus.INVALID,
+        "returncode": 0,
     }
     assert len(caplog.records) == 1
     assert "parsing failed" in caplog.records[0].getMessage()

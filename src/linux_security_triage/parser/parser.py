@@ -2,14 +2,19 @@ import json
 import logging
 import math
 import re
+import shlex
 from typing import Any, Callable
 
-import linux_security_triage.helper.parser_helper as key_helper
 from linux_security_triage.datastructures.bytes import DECODING_ERROR
+from linux_security_triage.datastructures.commands import DNF_UPDATES_AVAILABLE
 from linux_security_triage.datastructures.dictionaries import (
     get_parsing_methods,
 )
-from linux_security_triage.datastructures.enums import Categories, ReportField
+from linux_security_triage.datastructures.enums import (
+    Categories,
+    PackagesKey,
+    ReportField,
+)
 from linux_security_triage.datastructures.models import (
     CollectionResult,
     CommandResult,
@@ -19,6 +24,7 @@ from linux_security_triage.datastructures.models import (
     ParsingStatus,
     ReportResult,
 )
+from linux_security_triage.helper import parser_helper
 from linux_security_triage.helper.parser_helper import (
     erase_inline_comments,
     parse_float,
@@ -75,8 +81,14 @@ class TriageParser:
             lines.append(decoded_line)
         return "\n".join(lines)
 
-    def evaluate_decoding_error(self, text: str) -> ParsingResult:
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
+    def evaluate_decoding_error(
+        self, text: str, *, strip: bool = True
+    ) -> ParsingResult:
+        lines = [
+            line.strip() if strip else line
+            for line in text.splitlines()
+            if line.strip()
+        ]
         return (
             ParsingResult(data=None, status=ParsingStatus.INVALID)
             if lines and all(line == DECODING_ERROR for line in lines)
@@ -85,9 +97,9 @@ class TriageParser:
             else ParsingResult(data=lines, status=ParsingStatus.SUCCESS)
         )
 
-    def parse_lines(self, data: bytes) -> ParsingResult:
+    def parse_lines(self, data: bytes, *, strip: bool = True) -> ParsingResult:
         text = self.decode_utf8_lines(data)
-        return self.evaluate_decoding_error(text)
+        return self.evaluate_decoding_error(text, strip=strip)
 
     def get_single_line(self, lines: list[str], context: str) -> str | None:
         readable = [line for line in lines if line != DECODING_ERROR]
@@ -628,6 +640,20 @@ class TriageParser:
             return ParsingResult(data=None, status=ParsingStatus.INVALID)
         return ParsingResult(data={"mode": mode.lower()}, status=lines.status)
 
+    def parse_firewalld_state(self, data: bytes) -> ParsingResult:
+        lines = self.parse_lines(data)
+        if lines.data is None:
+            return lines
+        state = self.get_single_line(lines.data, "firewall-cmd state")
+        if state is None:
+            return ParsingResult(data=None, status=ParsingStatus.INVALID)
+        if state not in ("running", "not running"):
+            self.logger.debug(
+                "firewall-cmd: expected running or not running, returned INVALID"
+            )
+            return ParsingResult(data=None, status=ParsingStatus.INVALID)
+        return ParsingResult(data={"state": state}, status=lines.status)
+
     def parse_sudo_group(self, data: bytes) -> ParsingResult:
         def convert_sudo_group(line: str) -> dict:
             name, _, gid, members = line.split(":")
@@ -790,20 +816,7 @@ class TriageParser:
     def parse_user_sessions(self, data: bytes, tool: str) -> ParsingResult:
         def convert_user_session(line: str) -> dict:
             if tool == "who":
-                user, terminal, date, time, idle, pid, *source_fields = (
-                    line.split(maxsplit=6)
-                )
-                record = dict(
-                    user=user,
-                    terminal=terminal,
-                    login_at=date + " " + time,
-                    idle=idle,
-                    pid=int(pid),
-                )
-                if source_fields:
-                    record["source"] = (
-                        source_fields[0].removeprefix("(").removesuffix(")")
-                    )
+                record = parser_helper.build_who_record(line.split())
             elif tool == "w":
                 (
                     user,
@@ -852,7 +865,7 @@ class TriageParser:
 
     def parse_last_login(self, data: bytes) -> ParsingResult:
         def convert_last_login(line: str) -> dict:
-            if line.endswith("**Never logged in**"):
+            if line.endswith(("**Never logged in**", "Never logged in")):
                 return {"user": line.split(maxsplit=1)[0], "last_login": None}
             match = re.fullmatch(
                 r"(\S+)\s+(.*?)\s+([A-Za-z]{3}\s+[A-Za-z]{3}\s+.+)", line
@@ -871,7 +884,9 @@ class TriageParser:
         lines = self.parse_lines(data)
         if lines.data and lines.data[0].startswith("Username "):
             lines.data = lines.data[1:]
-        return self.parse_records(lines, convert_last_login, "lastlog")
+        return self.parse_records(
+            lines, convert_last_login, "lastlog/lastlog2"
+        )
 
     def parse_password_status(self, data: bytes) -> ParsingResult:
         def convert_password_status(line: str) -> dict:
@@ -1124,6 +1139,180 @@ class TriageParser:
             self.parse_lines(data), convert_verification_entry, "dpkg verify"
         )
 
+    def parse_dnf_upgrades(self, data: bytes) -> ParsingResult:
+        lines = self.parse_lines(data, strip=False)
+        if lines.data is None:
+            return lines
+
+        upgrades: list[dict] = []
+        malformed = lines.status == ParsingStatus.PARTIAL
+        obsoleting = False
+        replacement: dict | None = None
+        for line in lines.data:
+            if line == DECODING_ERROR:
+                replacement = None
+                continue
+            row = line.strip()
+            if parser_helper.is_dnf_progress(row): continue  # fmt: skip
+            if row == "Obsoleting Packages":
+                obsoleting = True
+                replacement = None
+                continue
+
+            match = re.fullmatch(r"([^\s]+)\.([\w]+)\s+(\S+-\S+)\s+(\S+)", row)
+            if match is None or (
+                obsoleting and line[0].isspace() and replacement is None
+            ):
+                malformed = True
+                replacement = None
+                self.logger.debug(
+                    "dnf check-update: expected a package, version and repository, skipped an invalid row"
+                )
+                continue
+
+            record = dict(
+                package=match[1],
+                architecture=match[2],
+                version=match[3],
+                source=match[4],
+            )
+            if obsoleting and line[0].isspace():
+                replacement.setdefault("obsoletes", []).append(record)
+            else:
+                upgrades.append(record)
+                replacement = record
+
+        return self.get_parsing_result(upgrades, malformed)
+
+    def parse_dnf_repositories(self, data: bytes) -> ParsingResult:  # noqa: C901
+        lines = self.parse_lines(data, strip=False)
+        if lines.data is None:
+            return lines
+
+        repositories: list[dict[str, list[str]]] = []
+        source: dict[str, list[str]] | None = None
+        previous_values: list[str] | None = None
+        total_packages = None
+        malformed = lines.status == ParsingStatus.PARTIAL
+        for line in lines.data:
+            row = line.strip()
+            if row == DECODING_ERROR:
+                source = None
+                previous_values = None
+                continue
+            field, _, value = row.partition(":")
+            field, value = field.rstrip(), value.strip()
+            if field in (
+                "Loaded plugins",
+                "DNF version",
+                "cachedir",
+            ) or parser_helper.is_dnf_progress(row):
+                continue
+            if field == "Repo-id":
+                source = {"id": [value]} if value else None
+                previous_values = None
+                if source is not None:
+                    repositories.append(source)
+                    continue
+            elif (
+                field == "Total packages"
+                and value.replace(",", "").isdecimal()
+            ):
+                total_packages = int(value.replace(",", ""))
+                source = None
+                previous_values = None
+                continue
+            elif (
+                source is not None
+                and (field.startswith("Repo-") or field == "Updated")
+                and value
+            ):
+                key = field.removeprefix("Repo-").lower().replace("-", "_")
+                previous_values = source.setdefault(key, [])
+                previous_values.append(value)
+                continue
+            elif (
+                previous_values
+                and line[0].isspace()
+                and not field.startswith("Repo-")
+            ):
+                previous_values[-1] += " " + row
+                continue
+
+            malformed = True
+            previous_values = None
+            self.logger.debug(
+                "dnf repolist: expected a repository field or summary, skipped an invalid row"
+            )
+
+        details: dict[str, int | list[dict]] = {
+            "sources": [
+                parser_helper.normalize_dnf_repository(repo)
+                for repo in repositories
+            ]
+        }
+        if total_packages is not None:
+            details["total_packages"] = total_packages
+        if malformed and not repositories and total_packages is None:
+            return ParsingResult(data=None, status=ParsingStatus.INVALID)
+        return self.get_parsing_result(details, malformed)
+
+    def parse_rpm_packages(self, data: bytes) -> ParsingResult:
+        def convert_rpm_package(line: str) -> dict:
+            package, version, architecture = line.split("\t")
+            if not all((package, version, architecture)):
+                raise ValueError(
+                    "missing package name, version or architecture"
+                )
+            return dict(
+                package=package, version=version, architecture=architecture
+            )
+
+        return self.parse_records(
+            self.parse_lines(data), convert_rpm_package, "rpm query"
+        )
+
+    def parse_rpm_verification(self, data: bytes) -> ParsingResult:
+        def convert_rpm_verification(line: str) -> dict:
+            match = parser_helper.RPM_VERIFICATION_ROW.fullmatch(line)
+            if match is None:
+                raise ValueError(
+                    "expected verification flags and an absolute file path"
+                )
+            flags, kind, path = match.group("flags", "kind", "path")
+            record = {"flags": flags, "path": path}
+            if kind:
+                record["type"] = kind
+            if flags == "missing":
+                filename, separator, suffix = path.rpartition(" (")
+                reason = suffix.removesuffix(")")
+                status = (
+                    parser_helper.RPM_FILE_ERRORS.get(reason)
+                    if separator and suffix.endswith(")")
+                    else None
+                )
+                record["status"] = status or "missing"
+                if status is not None:
+                    record.update(path=filename, reason=reason)
+            elif "?" in flags:
+                record["status"] = "incomplete"
+            else:
+                record["status"] = (
+                    "verified" if flags == "." * len(flags) else "different"
+                )
+            return record
+
+        parsed = self.parse_records(
+            self.parse_lines(data), convert_rpm_verification, "rpm verify"
+        )
+        if parsed.data and any(
+            row["status"] in ("denied", "incomplete") for row in parsed.data
+        ):
+            return ParsingResult(
+                data=parsed.data, status=ParsingStatus.PARTIAL
+            )
+        return parsed
+
     def parse_crontab(self, data: bytes, system: bool) -> ParsingResult:
         def convert_crontab_entry(line: str) -> dict:
             if re.match(r"[A-Za-z_][A-Za-z_0-9]*\s*=", line):
@@ -1268,47 +1457,93 @@ class TriageParser:
         result: CommandResult,
         parsing_status: ParsingStatus | None,
     ) -> None:
-        self.report.issues.setdefault(category, {})[key] = {
+        issue: dict[
+            ReportField, CommandStatus | ParsingStatus | str | int | None
+        ] = {
             ReportField.COMMAND_STATUS: result.status,
             ReportField.PARSING_STATUS: parsing_status,
         }
+        if result.returncode is not None:
+            issue[ReportField.RETURNCODE] = result.returncode
+        if result.reason is not None:
+            issue[ReportField.REASON] = result.reason.value
+        if result.error:
+            issue[ReportField.ERROR] = result.error
+        if stderr := result.stderr.decode("utf-8", errors="replace").strip():
+            issue[ReportField.STDERR] = stderr
+        self.report.issues.setdefault(category, {})[key] = issue
 
     def parse_collection(self, results: CollectionResult) -> None:
 
         category = results.category
-        get_key_function = getattr(key_helper, f"get_{category.value}_key")
+        get_key_function = getattr(parser_helper, f"get_{category.value}_key")
         parsing_methods = self.parsing_methods[category]
 
         for result in results.results:
             key = get_key_function(result.command)
-            if key is None:
-                self.logger.debug(
-                    f"{category.value}: unsupported command {result.command}, continued"
-                )
-                continue
-
-            if (parse_method := parsing_methods.get(key)) is None:
+            tool = next(iter(parser_helper.remove_sudo(result.command)), "")
+            parse_method = parsing_methods.get(
+                (key, tool), parsing_methods.get(key)
+            )
+            if key is None or parse_method is None:
                 self.add_issue(
-                    category, key, result, ParsingStatus.UNSUPPORTED
+                    category,
+                    key if key is not None else shlex.join(result.command),
+                    result,
+                    ParsingStatus.UNSUPPORTED,
                 )
                 self.logger.debug(
-                    f"{category.value}: missing parser for {key}, marked unsupported and continued"
+                    f"{category.value}: unsupported command {result.command}, marked unsupported and continued"
                 )
                 self.report.statuses.append(ParsingStatus.UNSUPPORTED)
                 continue
 
+            output = result.stdout
             if (
-                result.status != CommandStatus.SUCCESS
-                and not result.stdout.strip()
+                key == PackagesKey.PACKAGE_VERIFICATION
+                and tool == "rpm"
+                and result.stderr.strip()
+                and (
+                    result.status == CommandStatus.SUCCESS
+                    or any(
+                        parser_helper.RPM_VERIFICATION_ROW.fullmatch(line)
+                        for line in parser_helper.rpm_verification_lines(
+                            result.stderr
+                        )
+                    )
+                )
             ):
+                output = b"\n".join((output, result.stderr))
+            if result.status != CommandStatus.SUCCESS and not output.strip():
                 self.add_issue(category, key, result, None)
                 continue
 
-            parsing_result = parse_method(result.stdout)
+            parsing_result = parse_method(output)
+            if (
+                key == PackagesKey.UPGRADES
+                and tool == "dnf"
+                and result.returncode == DNF_UPDATES_AVAILABLE
+                and parsing_result.data == []
+            ):
+                self.logger.debug(
+                    "dnf check-update: exit status indicated available updates but no rows were present"
+                )
+                parsing_result = ParsingResult(None, ParsingStatus.INVALID)
             self.report.statuses.append(parsing_result.status)
             if (
                 result.status != CommandStatus.SUCCESS
                 or parsing_result.status != ParsingStatus.SUCCESS
+                or (tool == "journalctl" and result.stderr.strip())
+                or (
+                    tool == "dnf"
+                    and any(
+                        line.strip()
+                        and not parser_helper.is_dnf_progress(line.strip())
+                        for line in result.stderr.decode(
+                            "utf-8", errors="replace"
+                        ).splitlines()
+                    )
+                )
             ):
                 self.add_issue(category, key, result, parsing_result.status)
             if parsing_result.data is not None:

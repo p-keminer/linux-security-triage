@@ -42,8 +42,8 @@ Aktuell wird noch kein Audit, zusammenfassender Bericht, Einlesen vergangener Be
 ---
 
 
-**Stand: 27.12.2026** - In Bearbeitung
-> **Nächster Schritt: Linux-Testumgebungen und CI/CD einrichten**
+**Stand: 01.01.2027** - In Bearbeitung
+> **Nächster Schritt: Entwicklung des Analyzers auf den bestehenden Datenquellen**
  </div>
 
 ---
@@ -252,6 +252,7 @@ Alle Entwicklungsbefehle: [Entwicklungsinfrastruktur](scripts/README.md).
 | `json` | Geparste Daten und Fehler als getrennte JSON-Berichte. | `json/` |
 | `raw-txt` | Unverarbeitete Befehlsausgaben des RAW-Profils als Text. | `txt/` |
 | `raw-structured` | Unverarbeitete Befehlsausgaben des STRUCTURED-Profils als Text. | `txt/` |
+
 
 <a name="beispielaufrufe"></a>
 
@@ -533,6 +534,7 @@ All development commands: [Development infrastructure](scripts/README.md).
 | `json` | Parsed data and errors as separate JSON reports. | `json/` |
 | `raw-txt` | Raw command output from the RAW profile as text. | `txt/` |
 | `raw-structured` | Raw command output from the STRUCTURED profile as text. | `txt/` |
+
 
 <a id="en-example-commands"></a>
 

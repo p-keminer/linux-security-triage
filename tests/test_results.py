@@ -26,14 +26,22 @@ PARTIAL = ParsingStatus.PARTIAL
 INVALID = ParsingStatus.INVALID
 
 
-@pytest.mark.parametrize("category", list(Categories))
-def test_structured_sources_keep_an_issue_when_a_tool_is_unavailable(category):
+@pytest.mark.parametrize("profile_category", [*Categories, "packages_rocky"])
+def test_structured_sources_keep_an_issue_when_a_tool_is_unavailable(
+    profile_category,
+):
+    category = (
+        Categories.PACKAGES
+        if profile_category == "packages_rocky"
+        else profile_category
+    )
     get_key = getattr(parser_helper, f"get_{category.value}_key")
     metadata = SystemMetaData("example", "test-host", "/tmp")  # noqa: S108
 
-    for mode, commands in COMMANDS["structured"][category].items():
+    for mode, commands in COMMANDS["structured"][profile_category].items():
         keys = {get_key(command) for command in commands}
-        assert None not in keys, (category, mode)
+        assert None not in keys, (profile_category, mode)
+        assert len(keys) == len(commands), (profile_category, mode)
 
         results = [
             CommandResult(command, 3, CommandStatus.UNAVAILABLE)
@@ -496,8 +504,16 @@ def test_report_preserves_command_and_parsing_status_separately():
         "kernel": {"name": "Linux", "release": "6.1", "architecture": "amd64"},
     }
     assert report.issues["status"] == {
-        "os_release": {"parsing_status": PARTIAL, "command_status": "success"},
-        "memory": {"parsing_status": INVALID, "command_status": "success"},
+        "os_release": {
+            "parsing_status": PARTIAL,
+            "command_status": "success",
+            "returncode": 0,
+        },
+        "memory": {
+            "parsing_status": INVALID,
+            "command_status": "success",
+            "returncode": 0,
+        },
         "kernel": {"parsing_status": SUCCESS, "command_status": "timeout"},
         "time_settings": {
             "parsing_status": None,
@@ -579,6 +595,7 @@ def test_report_rejects_malformed_boot_history(boot_history_report):
             "boot_history": {
                 "command_status": CommandStatus.SUCCESS,
                 "parsing_status": INVALID,
+                "returncode": 0,
             }
         }
     }
@@ -599,6 +616,8 @@ def test_report_keeps_failed_boot_history_without_parsing(boot_history_report):
             "boot_history": {
                 "command_status": CommandStatus.DENIED,
                 "parsing_status": None,
+                "returncode": 1,
+                "stderr": "Failed to open journal files: Permission denied",
             }
         }
     }
