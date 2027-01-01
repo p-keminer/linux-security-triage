@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 COMMANDS = {}
 for profile in ["raw", "structured"]:
     COMMANDS[profile] = {}
-    for category in Categories:
+    for category in [*Categories, "packages_rocky"]:
         COMMANDS[profile][category] = {}
         for mode in ["normal", "verbose", "verbose_sudo"]:
             name = (
@@ -110,6 +110,7 @@ def get_parsing_methods(parser_instance: "TriageParser") -> dict:
             UsersKey.IDENTITY: parser_instance.parse_identity,
             UsersKey.LOGIN_HISTORY: parser_instance.parse_login_history,
             UsersKey.FAILED_LOGIN_HISTORY: parser_instance.parse_login_history,
+            UsersKey.FAILED_LOGIN_JOURNAL: parser_instance.parse_ndjson,
             UsersKey.LOGIN_SESSIONS: lambda data: (
                 parser_instance.parse_user_sessions(data, "who")
             ),
@@ -175,6 +176,7 @@ def get_parsing_methods(parser_instance: "TriageParser") -> dict:
             SecurityKey.PERMISSION_MATCHES: parser_instance.parse_file_records,
             SecurityKey.NFTABLES: parser_instance.parse_json,
             SecurityKey.UFW: parser_instance.parse_ufw_status,
+            SecurityKey.FIREWALLD: parser_instance.parse_firewalld_state,
             SecurityKey.SSHD: parser_instance.parse_sshd_config,
             SecurityKey.FAIL2BAN: parser_instance.parse_fail2ban_status,
             SecurityKey.SUDOERS_VALIDATION: parser_instance.parse_text_lines,
@@ -187,6 +189,19 @@ def get_parsing_methods(parser_instance: "TriageParser") -> dict:
             PackagesKey.AUTOMATIC_UPDATES: parser_instance.parse_properties,
             PackagesKey.SNAPS: parser_instance.parse_snap_packages,
             PackagesKey.PACKAGE_VERIFICATION: parser_instance.parse_package_verification,
+            (PackagesKey.UPGRADES, "dnf"): parser_instance.parse_dnf_upgrades,
+            (
+                PackagesKey.PACKAGE_POLICY,
+                "dnf",
+            ): parser_instance.parse_dnf_repositories,
+            (
+                PackagesKey.INSTALLED_PACKAGES,
+                "rpm",
+            ): parser_instance.parse_rpm_packages,
+            (
+                PackagesKey.PACKAGE_VERIFICATION,
+                "rpm",
+            ): parser_instance.parse_rpm_verification,
         },
         Categories.LOGS: {
             LogsKey.JOURNAL: parser_instance.parse_ndjson,
@@ -196,5 +211,6 @@ def get_parsing_methods(parser_instance: "TriageParser") -> dict:
             LogsKey.BOOT_HISTORY: parser_instance.parse_boot_history,
             LogsKey.JOURNAL_DISK_USAGE: parser_instance.parse_journal_disk_usage,
             LogsKey.AUTHENTICATION_LOG: parser_instance.parse_authentication_log,
+            LogsKey.AUTHENTICATION_JOURNAL: parser_instance.parse_ndjson,
         },
     }

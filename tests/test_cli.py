@@ -506,6 +506,8 @@ def test_all_exports_both_profiles_across_categories(
     assert issues["status"]["hostname"] == {
         "command_status": "unavailable",
         "parsing_status": None,
+        "error": "hostnamectl",
+        "reason": "missing_executable",
     }
 
 
@@ -545,17 +547,22 @@ def test_partial_journal_exports_data_and_preserves_source_errors(
             "journal": [{"MESSAGE": "Started OpenSSH server", "PRIORITY": "6"}]
         }
     }
-    assert json.loads(issues_file.read_text(encoding="utf-8")) == {
-        "logs": {
-            "journal": {
-                "command_status": "timeout",
-                "parsing_status": "partial",
-            },
-            "journal_warnings": {
-                "command_status": "denied",
-                "parsing_status": None,
-            },
-        }
+    issues = json.loads(issues_file.read_text(encoding="utf-8"))["logs"]
+    journal_diagnostic = issues["journal"].pop("error")
+    assert "timed out after 15 seconds" in journal_diagnostic
+    assert issues == {
+        "journal": {
+            "command_status": "timeout",
+            "parsing_status": "partial",
+            "stderr": "Journal read stalled",
+        },
+        "journal_warnings": {
+            "command_status": "denied",
+            "parsing_status": None,
+            "returncode": 1,
+            "reason": "access_denied",
+            "stderr": "Failed to open journal files: Permission denied",
+        },
     }
     raw = raw_file.read_text(encoding="utf-8")
     assert (entry + truncated).decode() in raw
@@ -616,3 +623,23 @@ def test_blocked_export_produces_a_failed_exit_code(
     terminal = capsys.readouterr().out
     assert "Export failed:" in terminal
     assert "Output written to:" not in terminal
+
+
+@pytest.mark.parametrize(
+    "flag, dist", [("--listeners", "debian"), ("--packages", "rocky")]
+)
+def test_standalone_privileged_categories_validate_sudo(
+    system_commands, monkeypatch, flag, dist
+):
+    monkeypatch.setattr(
+        "platform.freedesktop_os_release", lambda: {"ID": dist}
+    )
+    monkeypatch.setattr(sys, "argv", ["triage", flag, "--verbose", "--sudo"])
+    monkeypatch.setattr("builtins.input", lambda: "YES")
+    system_commands.side_effect = lambda command, **_: completed(command)
+
+    controller = Controller()
+
+    assert controller.args.sudo
+    assert command_key(system_commands.call_args.args[0]) == ("sudo", "-v")
+    assert system_commands.call_count == 1

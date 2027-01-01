@@ -95,6 +95,12 @@ LISTENERS_VERBOSE_RAW = [
     ["ss", "-tnp", "state", "established"]  # Established TCP connections
 ]
 
+LISTENERS_VERBOSE_SUDO_RAW = [
+    ["sudo", "ss", "-tulpne"],  # Listening sockets with process details
+    ["ss", "-s"],  # Socket statistics
+    ["sudo", "ss", "-tnp", "state", "established"]  # Established TCP connections and processes
+]
+
 LISTENERS_NORMAL_STRUCTURED = [
     ["ss", "-H", "-O", "-tuln"]  # One row per TCP or UDP listener
 ]
@@ -103,6 +109,13 @@ LISTENERS_VERBOSE_STRUCTURED = [
     ["ss", "-H", "-O", "-tulpne"],  # Listeners with process and socket details
     ["ss", "-s"],  # Socket statistics
     ["ss", "-H", "-O", "-tnp", "state", "established"]  # Established TCP connections and processes
+]
+
+
+LISTENERS_VERBOSE_SUDO_STRUCTURED = [
+    ["sudo", "ss", "-H", "-O", "-tulpne"],  # Listeners with privileged process attribution
+    ["ss", "-s"],  # Socket statistics
+    ["sudo", "ss", "-H", "-O", "-tnp", "state", "established"]  # Established TCP connections and processes
 ]
 
 
@@ -287,10 +300,12 @@ SCHEDULED_VERBOSE_STRUCTURED = [
 # SECURITYCOMMANDS #
 ####################
 
+SSH_UNIT_PROBE = ["systemctl", "show", "--no-pager", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "ssh.service", "sshd.service"]
+
 SECURITY_NORMAL_RAW = [
     ["aa-status"],  # AppArmor status and profiles
     ["getenforce"],  # SELinux enforcement mode
-    ["getent", "group", "sudo"],  # Members of the sudo group
+    ["getent", "group", "sudo", "wheel"],  # Members of common administrative groups
     [
         "sysctl",
         "kernel.randomize_va_space",
@@ -310,7 +325,7 @@ SECURITY_NORMAL_RAW = [
 SECURITY_VERBOSE_RAW = [
     *SECURITY_NORMAL_RAW,
     ["stat", "/etc/passwd", "/etc/shadow", "/etc/sudoers"],  # Sensitive file metadata and permissions
-    ["systemctl", "status", "ssh", "--no-pager"],  # SSH service status
+    ["systemctl", "status", "ssh.service", "--no-pager"],  # SSH service status
     ["systemctl", "status", "fail2ban", "--no-pager"],  # Fail2ban service status
     ["lsmod"],  # Loaded kernel modules
     ["getcap", "-n", "-r", "/usr", "/opt"],  # File capabilities with namespace root IDs
@@ -319,7 +334,9 @@ SECURITY_VERBOSE_RAW = [
 ]
 
 SECURITY_VERBOSE_SUDO_RAW = [
-    *SECURITY_VERBOSE_RAW,
+    ["sudo", "aa-status"],  # AppArmor status and profiles
+    *SECURITY_VERBOSE_RAW[1:-1],
+    ["sudo", "ls", "-la", "/etc/sudoers.d"],  # Additional sudo configuration files
     ["sudo", "nft", "list", "ruleset"],  # nftables firewall rules
     ["sudo", "ufw", "status", "verbose"],  # UFW firewall configuration
     ["sudo", "sshd", "-T"],  # Effective SSH server configuration
@@ -334,7 +351,7 @@ SECURITY_VERBOSE_SUDO_RAW = [
 SECURITY_NORMAL_STRUCTURED = [
     ["aa-status", "--json"],  # AppArmor enforcement status in JSON
     ["getenforce"],  # SELinux enforcement mode
-    ["getent", "group", "sudo"],  # Members of the sudo group
+    ["getent", "group", "sudo", "wheel"],  # Members of common administrative groups
     [
         "sysctl",
         "kernel.randomize_va_space",
@@ -370,7 +387,9 @@ SECURITY_VERBOSE_STRUCTURED = [
 ]
 
 SECURITY_VERBOSE_SUDO_STRUCTURED = [
-    *SECURITY_VERBOSE_STRUCTURED,
+    ["sudo", "aa-status", "--json"],  # Privileged AppArmor profile details in JSON
+    *SECURITY_VERBOSE_STRUCTURED[1:-1],
+    ["sudo", "find", "/etc/sudoers.d", "-maxdepth", "1", "-printf", r"%y\0%m\0%U\0%G\0%p\0"],  # Sudo policy file metadata
     ["sudo", "nft", "-j", "list", "ruleset"],  # Active nftables ruleset in JSON
     ["sudo", "ufw", "status", "verbose"],  # UFW firewall configuration
     ["sudo", "sshd", "-T"],  # Effective SSH server configuration
@@ -393,10 +412,18 @@ SECURITY_VERBOSE_SUDO_STRUCTURED = [
 # PACKAGECOMMANDS #
 ###################
 
+DNF_UPDATES_AVAILABLE = 100
+
 PACKAGES_NORMAL_RAW = [
     ["apt", "list", "--upgradable"],  # Available package upgrades
     ["dpkg", "--audit"],  # Incomplete or inconsistent package installations
     ["apt-cache", "policy"]  # Package sources and priorities
+]
+
+PACKAGES_ROCKY_NORMAL_RAW = [
+    ["dnf", "check-update"],    # Available package upgrades
+    ["dnf", "check"],   # Incomplete or inconsistent package installations
+    ["dnf", "repolist", "-v"],  # Package sources and priorities
 ]
 
 PACKAGES_VERBOSE_RAW = [
@@ -409,10 +436,27 @@ PACKAGES_VERBOSE_RAW = [
     ["dpkg", "-V"]  # Verify package files against available metadata
 ]
 
+PACKAGES_ROCKY_VERBOSE_RAW = [
+    *PACKAGES_ROCKY_NORMAL_RAW,
+    ["rpm", "-qa"],
+    ["systemctl", "status", "dnf-automatic.timer", "--no-pager"],   # Automatic upgrade service status
+    ["snap", "list"],   # Installed Snap packages
+    ["rpm", "-Va"], # Verify package files against available metadata
+]
+
+PACKAGES_ROCKY_VERBOSE_SUDO_RAW = [
+    *PACKAGES_ROCKY_VERBOSE_RAW[:-1],
+    ["sudo", "rpm", "-Va", "--noscripts"]  # Verify protected package files without scriptlets
+]
+
 PACKAGES_NORMAL_STRUCTURED = [
     ["apt", "list", "--upgradable"],  # Available package upgrades
     ["dpkg", "--audit"],  # Incomplete or inconsistent package installations
     ["apt-cache", "policy"]  # Package sources and priorities
+]
+
+PACKAGES_ROCKY_NORMAL_STRUCTURED = [
+    *PACKAGES_ROCKY_NORMAL_RAW,
 ]
 
 PACKAGES_VERBOSE_STRUCTURED = [
@@ -432,6 +476,31 @@ PACKAGES_VERBOSE_STRUCTURED = [
 ]
 
 
+PACKAGES_ROCKY_VERBOSE_STRUCTURED = [
+    *PACKAGES_ROCKY_NORMAL_STRUCTURED,
+    [
+        "rpm", "-qa",
+        "--queryformat",
+        "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n"
+    ],  # Package name, version, status and architecture as TSV
+    [
+        "systemctl", "show", "--all", "--no-pager",
+        "-p", "Id", "-p", "LoadState", "-p", "ActiveState",
+        "-p", "SubState", "-p", "UnitFileState",
+        "-p", "FragmentPath",
+        "dnf-automatic.timer"
+    ],  # Automatic updates service properties
+    ["snap", "list"],   # Installed Snap packages
+    ["rpm", "-Va"],    # Verify package files against available metadata
+]
+
+
+PACKAGES_ROCKY_VERBOSE_SUDO_STRUCTURED = [
+    *PACKAGES_ROCKY_VERBOSE_STRUCTURED[:-1],
+    ["sudo", "rpm", "-Va", "--noscripts"]  # Verify protected package files without scriptlets
+]
+
+
 ###############
 # LOGCOMMANDS #
 ###############
@@ -446,7 +515,7 @@ LOGS_VERBOSE_RAW = [
     ["journalctl", "-k", "-b", "--no-pager"],  # Kernel logs of current boot
     ["journalctl", "--disk-usage"],  # Journal disk usage
     ["journalctl", "--list-boots", "--no-pager"],  # Recorded boot sessions
-    ["journalctl", "-u", "ssh", "--no-pager"],  # SSH service logs
+    ["journalctl", "-u", "ssh.service", "--no-pager"],  # SSH service logs
     ["cat", "/var/log/auth.log"]  # Authentication log
 ]
 
@@ -456,7 +525,7 @@ LOGS_VERBOSE_SUDO_RAW = [
     ["sudo", "journalctl", "-k", "-b", "--no-pager"],  # Privileged kernel log access
     ["sudo", "journalctl", "--disk-usage"],  # Journal disk usage with elevated privileges
     ["sudo", "journalctl", "--list-boots", "--no-pager"],  # Boot history with elevated privileges
-    ["sudo", "journalctl", "-u", "ssh", "--no-pager"],  # Privileged SSH log access
+    ["sudo", "journalctl", "-u", "ssh.service", "--no-pager"],  # Privileged SSH log access
     ["sudo", "cat", "/var/log/auth.log"]  # Privileged authentication log access
 ]
 
@@ -489,7 +558,7 @@ LOGS_VERBOSE_STRUCTURED = [
         "journalctl", "--no-pager", "--all", "--output=json",
         "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
-        "-u", "ssh"
+        "-u", "ssh.service"
     ],  # SSH log in NDJSON
     ["cat", "/var/log/auth.log"]  # Authentication log
 ]
@@ -509,7 +578,29 @@ LOGS_VERBOSE_SUDO_STRUCTURED = [
         "sudo", "journalctl", "--no-pager", "--all", "--output=json",
         "--output-fields=MESSAGE,MESSAGE_ID,PRIORITY,SYSLOG_IDENTIFIER,"
         "_SYSTEMD_UNIT,_SYSTEMD_USER_UNIT,_TRANSPORT,_PID,_UID,_COMM,_EXE,_AUDIT_LOGINUID,_AUDIT_SESSION",
-        "-u", "ssh"
+        "-u", "ssh.service"
     ],  # Privileged SSH log in NDJSON
     ["sudo", "cat", "/var/log/auth.log"]  # Privileged authentication log access
+]
+
+AUTHENTICATION_JOURNAL_RAW = [
+    "journalctl", "--no-pager", "-n", "500",
+    "SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "_COMM=sshd", "_COMM=sshd-session", "_COMM=sudo",  # Authentication messages when no log file exists
+]
+
+AUTHENTICATION_JOURNAL_STRUCTURED = [
+    "journalctl", "--no-pager", "--all", "--output=json", "-n", "500",
+    "SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "_COMM=sshd", "_COMM=sshd-session", "_COMM=sudo",  # Authentication journal records in NDJSON
+]
+
+FAILED_LOGIN_JOURNAL_RAW = [
+    "journalctl", "--no-pager", "-n", "50",
+    "--grep=Failed (password|publickey|keyboard-interactive)|Invalid user|authentication failure|FAILED LOGIN",
+    "--case-sensitive=no", "_COMM=sshd", "_COMM=sshd-session", "_COMM=login",  # SSH and login authentication failures
+]
+
+FAILED_LOGIN_JOURNAL_STRUCTURED = [
+    "journalctl", "--no-pager", "--all", "--output=json", "-n", "50",
+    "--grep=Failed (password|publickey|keyboard-interactive)|Invalid user|authentication failure|FAILED LOGIN",
+    "--case-sensitive=no", "_COMM=sshd", "_COMM=sshd-session", "_COMM=login",  # SSH and login authentication failures in NDJSON
 ]

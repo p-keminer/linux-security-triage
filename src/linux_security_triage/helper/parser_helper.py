@@ -1,4 +1,5 @@
 import math
+import re
 from typing import NoReturn
 
 from linux_security_triage.datastructures.commands import SUDO_PERMISSIONS
@@ -41,6 +42,89 @@ def parse_socket_endpoint(value: str) -> dict:
         address=address.removeprefix("[").removesuffix("]"),
         port=int(port) if port.isdecimal() else port,
     )
+
+
+def find_date_format(fields: list[str]) -> tuple[int, int]:
+    for index, field in enumerate(fields):
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", field):
+            return index, 1
+
+        if index + 1 < len(fields):
+            date = f"{field} {fields[index + 1]}"
+            if re.fullmatch(r"[A-Z][a-z]{2}\s+[0-9]{1,2}", date):
+                return index, 2
+
+    raise ValueError("No supported date format found")
+
+
+def build_who_record(fields: list[str]) -> dict[str, str | int | None]:
+    date_index, date_length = find_date_format(fields)
+    service_detected = date_index == 3  # noqa: PLR2004
+    date_splitted = date_length == 2  # noqa: PLR2004
+    record = dict(
+        user=fields[0],
+        service=fields[date_index - 2] if service_detected else None,
+        terminal=fields[date_index - 1],
+        login_at=(
+            fields[date_index] + " " + fields[date_index + 1]
+            if not date_splitted
+            else fields[date_index]
+            + " "
+            + fields[date_index + 1]
+            + " "
+            + fields[date_index + 2]
+        ),
+        idle=fields[date_index + 2]
+        if not date_splitted
+        else fields[date_index + 3],
+        pid=int(
+            fields[date_index + 3]
+            if not date_splitted
+            else fields[date_index + 4]
+        ),
+    )
+    source_field = 4 if not date_splitted else 5
+    if date_index + source_field < len(fields):
+        record["source"] = (
+            fields[date_index + source_field]
+            .removeprefix("(")
+            .removesuffix(")")
+        )
+    return record
+
+
+RPM_VERIFICATION_ROW = re.compile(
+    r"(?P<flags>missing|[S.?][M.?][5.?][D.?][L.?][U.?][G.?][T.?][P.?])"
+    r"\s+(?:(?P<kind>[a-z])\s+)?(?P<path>/.*)"
+)
+
+
+def is_dnf_progress(line: str) -> bool:
+    return line.startswith(
+        ("Last metadata expiration check:", "Waiting for process with pid ")
+    ) or bool(re.search(r"\s+[kMGT]?B/s\s+\|.*\d+:\d+$", line))
+
+
+def rpm_verification_lines(output: bytes) -> list[str]:
+    return [
+        line.strip()
+        for line in output.decode("utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
+
+
+def normalize_dnf_repository(
+    fields: dict[str, list[str]],
+) -> dict[str, int | str | list[str]]:
+    result: dict[str, int | str | list[str]] = {
+        key: values[0] if len(values) == 1 else values
+        for key, values in fields.items()
+    }
+    for key in ("pkgs", "available_pkgs", "unique_nevras", "excluded"):
+        value = result.get(key)
+        if isinstance(value, str) and value.replace(",", "").isdecimal():
+            result[key] = int(value.replace(",", ""))
+    return result
 
 
 # PARSER KEYHELPER
@@ -123,6 +207,7 @@ def get_security_key(command: list[str]) -> SecurityKey | None:
         "getfacl": SecurityKey.FILE_ACLS,
         "nft": SecurityKey.NFTABLES,
         "ufw": SecurityKey.UFW,
+        "firewall-cmd": SecurityKey.FIREWALLD,
         "sshd": SecurityKey.SSHD,
         "fail2ban-client": SecurityKey.FAIL2BAN,
         "visudo": SecurityKey.SUDOERS_VALIDATION,
@@ -149,27 +234,45 @@ def get_users_key(command: list[str]) -> UsersKey | None:
         "who": UsersKey.LOGIN_SESSIONS,
         "w": UsersKey.SESSION_ACTIVITY,
         "lastlog": UsersKey.LAST_LOGIN,
+        "lastlog2": UsersKey.LAST_LOGIN,
+        "journalctl": UsersKey.FAILED_LOGIN_JOURNAL,
         "passwd": UsersKey.PASSWORD_STATUS,
         "sudo": UsersKey.SUDO_PERMISSIONS,
     }.get(tool)
 
 
 def get_listeners_key(command: list[str]) -> ListenersKey | None:
-    if not command or command[0] != "ss": return None  # fmt: skip
+    argv = remove_sudo(command)
+    if not argv or argv[0] != "ss": return None  # fmt: skip
 
     return (
         ListenersKey.SOCKET_SUMMARY
-        if "-s" in command
+        if "-s" in argv
         else ListenersKey.ESTABLISHED_TCP
-        if "established" in command
+        if "established" in argv
         else ListenersKey.LISTENERS
     )
 
 
 def get_packages_key(command: list[str]) -> PackagesKey | None:
-    if not command: return None  # fmt: skip
+    argv = remove_sudo(command)
+    if not argv: return None  # fmt: skip
 
-    tool, *args = command
+    tool, *args = argv
+    if tool == "dnf":
+        return {
+            "check-update": PackagesKey.UPGRADES,
+            "check": PackagesKey.PACKAGE_AUDIT,
+            "repolist": PackagesKey.PACKAGE_POLICY,
+        }.get(next(iter(args), ""))
+    if tool == "rpm":
+        return (
+            PackagesKey.PACKAGE_VERIFICATION
+            if "-Va" in args
+            else PackagesKey.INSTALLED_PACKAGES
+            if "-qa" in args and "--queryformat" in args
+            else None
+        )
     if tool == "dpkg":
         return (
             PackagesKey.PACKAGE_AUDIT
@@ -224,6 +327,8 @@ def get_logs_key(command: list[str]) -> LogsKey | None:
         if "--disk-usage" in args
         else LogsKey.KERNEL_JOURNAL
         if "-k" in args
+        else LogsKey.AUTHENTICATION_JOURNAL
+        if "SYSLOG_FACILITY=4" in args
         else LogsKey.SSH_JOURNAL
         if "-u" in args
         else LogsKey.JOURNAL_WARNINGS

@@ -14,6 +14,7 @@ DENIED = [
     b"permission denied",
     b"operation not permitted",
     b"password is required",
+    b"authorization failed.",
 ]
 
 CRON_SUCCESS = b"no crontab for "

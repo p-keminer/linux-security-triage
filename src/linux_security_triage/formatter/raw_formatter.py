@@ -39,14 +39,26 @@ class RawFormatter(Formatter):
             out.append(get_section(collections.title))
             for results in collections.results:
                 out.append(f"\n{self.get_commandline(results)}\n\n")
+                code = (
+                    results.returncode
+                    if results.returncode is not None
+                    else "n/a"
+                )
+                out.append(
+                    f"status: {results.status.value}\nexit code: {code}\n"
+                )
+                if results.reason is not None:
+                    out.append(f"reason: {results.reason.value}\n")
                 if bool(results.stdout):
-                    out.append(
-                        f"stdout:\n{results.stdout.decode('utf-8', errors='replace')}\n"
-                    )
+                    stdout = results.stdout.decode(
+                        "utf-8", errors="replace"
+                    ).replace("\0", r"\0")
+                    out.append(f"stdout:\n{stdout}\n")
                 if bool(results.stderr):
-                    out.append(
-                        f"stderr:\n{results.stderr.decode('utf-8', errors='replace')}\n"
-                    )
+                    stderr = results.stderr.decode(
+                        "utf-8", errors="replace"
+                    ).replace("\0", r"\0")
+                    out.append(f"stderr:\n{stderr}\n")
                 if bool(results.error):
-                    out.append(f"error:\n{results.error}")
+                    out.append(f"error:\n{results.error}\n")
         return "".join(out)

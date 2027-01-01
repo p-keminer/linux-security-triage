@@ -165,6 +165,8 @@ def test_security_preserves_valid_settings_from_a_failed_source(cmd):
         "kernel_settings": {
             "command_status": "unavailable",
             "parsing_status": "success",
+            "returncode": 1,
+            "stderr": "No such file or directory",
         }
     }
     assert data["kernel_settings"]["kernel.some"] == 2
@@ -234,6 +236,7 @@ def test_security_preserves_namespaced_caps_and_effective_acl_entries(cmd):
         "file_acls": {
             "command_status": CommandStatus.SUCCESS,
             "parsing_status": ParsingStatus.PARTIAL,
+            "returncode": 0,
         }
     }
 
@@ -306,6 +309,7 @@ def test_users_preserves_boot_and_remote_login_details(cmd):
     assert data["login_sessions"] == [
         {
             "user": "operator",
+            "service": None,
             "terminal": "pts/3",
             "login_at": "2025-01-02 03:06",
             "idle": ".",
@@ -349,7 +353,11 @@ def test_listeners_keeps_valid_ipv6_and_established_connections(cmd):
     assert data["listeners"][0]["processes"][0]["pid"] == 20
     assert data["established_tcp"][0]["state"] == "ESTAB"
     assert issues == {
-        "listeners": {"command_status": "success", "parsing_status": "partial"}
+        "listeners": {
+            "command_status": "success",
+            "parsing_status": "partial",
+            "returncode": 0,
+        }
     }
 
 
@@ -402,10 +410,12 @@ def test_listeners_keep_socket_metadata_and_counters_after_truncation(cmd):
         "listeners": {
             "command_status": "success",
             "parsing_status": "partial",
+            "returncode": 0,
         },
         "socket_summary": {
             "command_status": "success",
             "parsing_status": "partial",
+            "returncode": 0,
         },
     }
 
@@ -432,7 +442,11 @@ def test_packages_distinguishes_empty_audit_from_missing_snap(cmd):
     assert data["package_verification"][1]["flags"] == "missing"
     assert data["package_audit"] == []
     assert issues == {
-        "snaps": {"command_status": "unavailable", "parsing_status": None}
+        "snaps": {
+            "command_status": "unavailable",
+            "parsing_status": None,
+            "error": "[Errno 2] No such file or directory: 'snap'",
+        }
     }
 
 
@@ -488,10 +502,15 @@ def test_packages_preserve_pins_and_valid_records_around_truncation(cmd):
         {"flags": "missing", "path": "/usr/bin/sample"}
     ]
     assert issues == {
-        "snaps": {"command_status": "success", "parsing_status": "partial"},
+        "snaps": {
+            "command_status": "success",
+            "parsing_status": "partial",
+            "returncode": 0,
+        },
         "package_verification": {
             "command_status": "success",
             "parsing_status": "partial",
+            "returncode": 0,
         },
     }
 
@@ -525,6 +544,8 @@ def test_scheduled_distinguishes_empty_crontab_from_missing_directory(cmd):
         "cron_monthly": {
             "command_status": "unavailable",
             "parsing_status": None,
+            "returncode": 1,
+            "stderr": "No such file or directory",
         }
     }
 
@@ -564,7 +585,11 @@ def test_logs_keep_journal_entries_around_a_malformed_line(cmd):
     assert data["boot_history"] == [{"boot_id": "test"}]
     assert data["authentication_log"][0]["pid"] == 23
     assert issues == {
-        "journal": {"command_status": "success", "parsing_status": "partial"}
+        "journal": {
+            "command_status": "success",
+            "parsing_status": "partial",
+            "returncode": 0,
+        }
     }
 
 
@@ -597,6 +622,7 @@ def test_logs_keep_pidless_and_unstructured_authentication_entries(cmd):
         "journal_disk_usage": {
             "command_status": CommandStatus.SUCCESS,
             "parsing_status": ParsingStatus.INVALID,
+            "returncode": 0,
         }
     }
 
@@ -704,7 +730,13 @@ def test_unsupported_command_is_logged_without_fabricating_data(
         )
 
     assert not data
-    assert not issues
+    assert issues == {
+        "no_such_tool": {
+            "command_status": CommandStatus.FAILED,
+            "parsing_status": ParsingStatus.UNSUPPORTED,
+            "returncode": 127,
+        }
+    }
     messages = [record.getMessage() for record in caplog.records]
     assert len(messages) == 1
     assert "unsupported command" in messages[0]
