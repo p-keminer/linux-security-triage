@@ -34,7 +34,11 @@ from tests.system_commands import (
 
 
 @pytest.fixture
-def default_auth_log(monkeypatch):
+def debian_sources(monkeypatch):
+    monkeypatch.setattr(
+        "platform.freedesktop_os_release",
+        lambda: {"ID": "debian", "ID_LIKE": "debian"},
+    )
     monkeypatch.setattr(
         Collector, "get_auth_log_path", lambda _: "/var/log/auth.log"
     )
@@ -148,7 +152,7 @@ def test_identical_commands_are_cached_across_profiles(
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_collect_all_selects_the_right_commands_in_every_category(
-    system_commands, profile, verbose, sudo, mode, *, default_auth_log
+    system_commands, profile, verbose, sudo, mode, *, debian_sources
 ):
     system_commands.side_effect = lambda command, **options: completed(command)
     collections = configured_collector(verbose=verbose, sudo=sudo).collect_all(
@@ -313,7 +317,7 @@ SUDO_RAW_ADDITIONS = {
     ids=["normal", "verbose", "sudo-verbose"],
 )
 def test_raw_profiles_cover_expected_commands(
-    system_commands, category, verbose, sudo, default_auth_log
+    system_commands, category, verbose, sudo, debian_sources
 ):
     expected = EXPECTED_RAW_NORMAL[category]
     if verbose:
@@ -396,7 +400,7 @@ def test_sudo_command_keeps_its_arguments_and_is_only_run_once(
 
 
 def test_sudo_structured_journal_keeps_json_arguments(
-    system_commands, default_auth_log
+    system_commands, debian_sources
 ):
     modes = COMMANDS["structured"][Categories.LOGS]
     boot, warnings = modes["normal"]

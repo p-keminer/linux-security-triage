@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from linux_security_triage.datastructures.dictionaries import COMMANDS
 from linux_security_triage.datastructures.enums import (
     Categories,
     CommandStatus,
@@ -141,7 +142,7 @@ def test_dnf_repositories_distinguish_empty_and_unusable_output(
 def test_rpm_query_preserves_versions_and_skips_malformed_rows(parser):
     assert parser.parse_rpm_packages(
         b"kernel\t6.12.0-1.el10\tx86_64\n"
-        b"kernel\t6.12.0-2.el10\tx86_64\n"
+        b"kernel\t2:6.12.0-2.el10\tx86_64\n"
         b"kernel-tools\t6.12.0-2.el10\n"
     ) == ParsingResult(
         [
@@ -152,7 +153,7 @@ def test_rpm_query_preserves_versions_and_skips_malformed_rows(parser):
             },
             {
                 "package": "kernel",
-                "version": "6.12.0-2.el10",
+                "version": "2:6.12.0-2.el10",
                 "architecture": "x86_64",
             },
         ],
@@ -328,8 +329,9 @@ def test_rocky_commands_reach_json_reports_without_changing_collected_results(
         if key == ("dnf", "repolist", "-v"):
             return completed(command, b"Repo-id: baseos\nRepo-name: BaseOS\n")
         if key[:3] == ("rpm", "-qa", "--queryformat"):
-            return completed(command, b"kernel\t6.12.0-1.el10\tx86_64\n")
-        if key == ("rpm", "-Va"):
+            assert key[3] == "%{NAME}\t%{EVR}\t%{ARCH}\n"
+            return completed(command, b"kernel\t2:6.12.0-1.el10\tx86_64\n")
+        if key == ("rpm", "-Va", "--noscripts"):
             return completed(
                 command,
                 stderr=b"missing c /etc/example.conf (Permission denied)\n",
@@ -357,7 +359,7 @@ def test_rocky_commands_reach_json_reports_without_changing_collected_results(
     assert packages["package_policy"]["sources"] == [
         {"id": "baseos", "name": "BaseOS"}
     ]
-    assert packages["installed_packages"][0]["version"] == "6.12.0-1.el10"
+    assert packages["installed_packages"][0]["version"] == "2:6.12.0-1.el10"
     assert packages["automatic_updates"] == [{"LoadState": "not-found"}]
     assert packages["package_verification"][0]["status"] == "denied"
     assert json.loads(formatter.format_data(report.issues))["packages"] == {
@@ -404,3 +406,41 @@ def test_update_code_without_update_rows_is_not_an_empty_success(
         "parsing_status": INVALID,
         "returncode": 100,
     }
+
+
+@pytest.mark.parametrize("profile", ["raw", "structured"])
+@pytest.mark.parametrize("mode", ["verbose", "verbose_sudo"])
+def test_rpm_commands_use_full_versions_and_skip_verify_scripts(profile, mode):
+    commands = COMMANDS[profile]["packages_rocky"][mode]
+    (verify,) = (argv for argv in commands if "-Va" in argv)
+    (query,) = (argv for argv in commands if "-qa" in argv)
+
+    assert "--noscripts" in verify
+    assert (verify[0] == "sudo") == (mode == "verbose_sudo")
+    assert "%{EVR}" in query[query.index("--queryformat") + 1]
+
+
+def test_rpm_missing_preserves_parenthesized_filenames(parser):
+    parsed = parser.parse_rpm_verification(
+        b"missing c /etc/example (backup)\n"
+        b"missing c /etc/example (previous) (Permission denied)\n"
+    )
+
+    assert parsed == ParsingResult(
+        [
+            {
+                "flags": "missing",
+                "path": "/etc/example (backup)",
+                "type": "c",
+                "status": "missing",
+            },
+            {
+                "flags": "missing",
+                "path": "/etc/example (previous)",
+                "reason": "Permission denied",
+                "type": "c",
+                "status": "denied",
+            },
+        ],
+        PARTIAL,
+    )

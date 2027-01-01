@@ -99,6 +99,21 @@ RPM_VERIFICATION_ROW = re.compile(
 )
 
 
+# RPM appends strerror(errno) to failed file lookups in the collector's C locale.
+RPM_FILE_ERRORS = {
+    "Permission denied": "denied",
+    "Operation not permitted": "denied",
+    "No such file or directory": "missing",
+    "Input/output error": "incomplete",
+    "Not a directory": "incomplete",
+    "Too many levels of symbolic links": "incomplete",
+    "File name too long": "incomplete",
+    "Value too large for defined data type": "incomplete",
+    "Cannot allocate memory": "incomplete",
+    "Stale file handle": "incomplete",
+}
+
+
 def is_dnf_progress(line: str) -> bool:
     return line.startswith(
         ("Last metadata expiration check:", "Waiting for process with pid ")

@@ -190,7 +190,13 @@ class Collector:
         return [self.collect(category, profile) for category in Categories]
 
     def get_metadata(self) -> SystemMetaData:
-        os_infos = platform.freedesktop_os_release()
+        try:
+            os_infos = platform.freedesktop_os_release()
+        except (OSError, UnicodeError) as error:
+            self.logger.debug(
+                "Cannot read distribution metadata from os-release: %s", error
+            )
+            os_infos = {}
         return SystemMetaData(
             username=pwd.getpwuid(os.getuid()).pw_name,
             hostname=socket.gethostname(),

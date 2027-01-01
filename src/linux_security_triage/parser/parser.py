@@ -1284,22 +1284,16 @@ class TriageParser:
             if kind:
                 record["type"] = kind
             if flags == "missing":
-                path, separator, reason = path.rpartition(" (")
-                if separator and reason.endswith(")"):
-                    reason = reason[:-1]
-                    record["path"] = path
-                    record["reason"] = reason
-                    if reason in (
-                        "Permission denied",
-                        "Operation not permitted",
-                    ):
-                        record["status"] = "denied"
-                    elif reason == "No such file or directory":
-                        record["status"] = "missing"
-                    else:
-                        record["status"] = "incomplete"
-                else:
-                    record["status"] = "missing"
+                filename, separator, suffix = path.rpartition(" (")
+                reason = suffix.removesuffix(")")
+                status = (
+                    parser_helper.RPM_FILE_ERRORS.get(reason)
+                    if separator and suffix.endswith(")")
+                    else None
+                )
+                record["status"] = status or "missing"
+                if status is not None:
+                    record.update(path=filename, reason=reason)
             elif "?" in flags:
                 record["status"] = "incomplete"
             else:

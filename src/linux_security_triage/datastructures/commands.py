@@ -438,10 +438,10 @@ PACKAGES_VERBOSE_RAW = [
 
 PACKAGES_ROCKY_VERBOSE_RAW = [
     *PACKAGES_ROCKY_NORMAL_RAW,
-    ["rpm", "-qa"],
+    ["rpm", "-qa", "--queryformat", "%{NAME}-%{EVR}.%{ARCH}\n"],  # Installed packages with full versions
     ["systemctl", "status", "dnf-automatic.timer", "--no-pager"],   # Automatic upgrade service status
     ["snap", "list"],   # Installed Snap packages
-    ["rpm", "-Va"], # Verify package files against available metadata
+    ["rpm", "-Va", "--noscripts"], # Verify package files against available metadata
 ]
 
 PACKAGES_ROCKY_VERBOSE_SUDO_RAW = [
@@ -481,7 +481,7 @@ PACKAGES_ROCKY_VERBOSE_STRUCTURED = [
     [
         "rpm", "-qa",
         "--queryformat",
-        "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n"
+        "%{NAME}\t%{EVR}\t%{ARCH}\n"
     ],  # Package name, version, status and architecture as TSV
     [
         "systemctl", "show", "--all", "--no-pager",
@@ -491,7 +491,7 @@ PACKAGES_ROCKY_VERBOSE_STRUCTURED = [
         "dnf-automatic.timer"
     ],  # Automatic updates service properties
     ["snap", "list"],   # Installed Snap packages
-    ["rpm", "-Va"],    # Verify package files against available metadata
+    ["rpm", "-Va", "--noscripts"],    # Verify package files against available metadata
 ]
 
 

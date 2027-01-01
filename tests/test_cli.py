@@ -643,3 +643,20 @@ def test_standalone_privileged_categories_validate_sudo(
     assert controller.args.sudo
     assert command_key(system_commands.call_args.args[0]) == ("sudo", "-v")
     assert system_commands.call_count == 1
+
+
+@pytest.mark.parametrize("error_type", [FileNotFoundError, PermissionError])
+def test_unreadable_os_release_preserves_cli_help_and_other_checks(
+    error_type, monkeypatch, invoke, system_commands, capsys
+):
+    def read_os_release():
+        raise error_type("os-release")
+
+    monkeypatch.setattr("platform.freedesktop_os_release", read_os_release)
+    assert invoke("--help") == ExitCode.SUCCESS
+    assert "--export" in capsys.readouterr().out
+    system_commands.assert_not_called()
+
+    system_commands.side_effect = network_result
+    assert invoke("--network", "--output", "json") == ExitCode.SUCCESS
+    assert "192.0.2.1" in capsys.readouterr().out
